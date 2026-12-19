@@ -2,7 +2,9 @@
 
 [Build and release](https://github.com/doudar/AfferFree/actions/workflows/build-release.yml) runs on pull requests, pushes to main, version tags and manual dispatches. A normal branch push builds and tests the project without creating a release.
 
-For a [Bike+ USB trace](BIKE_PLUS_USB.md), download the separate `AfferFree-vVERSION-usb-debug` Actions artifact. It contains the debug APK tested on the emulator, capture instructions and checksums. The artifact expires after 14 days and stays separate from release assets and signing keys. CI checks for the USB log tag in debug builds and rejects it in release builds.
+For a [Bike+ USB trace](BIKE_PLUS_USB.md), download the separate `AfferFree-vVERSION-usb-debug` Actions artifact. It contains the debug APK tested on the emulator, capture instructions and checksums. The artifact expires after 14 days. CI checks for the USB log tag in debug builds and rejects it in regular release builds.
+
+The [v0.2.1 prerelease](https://github.com/doudar/AfferFree/releases/tag/v0.2.1) also includes that run's debug APK and its checksum for direct download. The workflow limits this exception to that prerelease. Debug APKs use a separate signing key.
 
 ## Publish a version
 
@@ -42,8 +44,9 @@ The build runs the protocol and CLI tests, checks Android lint, builds debug and
 | `AfferFree-VERSION-client.aar` | Android client library with generated Binder bindings |
 | `AfferFree-VERSION-cli.zip` | Desktop serial reader and synthetic examples |
 | `AfferFree-VERSION-source.zip` | Buildable source, tests, wrapper, docs and CI |
-| `SHA256SUMS.txt` | Checksums of the four files |
+| `AfferFree-0.2.1-usb-debug.apk` | Bike+ diagnostic build for the v0.2.1 prerelease only |
+| `SHA256SUMS.txt` | Checksums of all uploaded APKs, the AAR and both ZIP files |
 
-Download all five assets into the same directory and run `sha256sum -c SHA256SUMS.txt`. To inspect the APK signature, use [apksigner](https://developer.android.com/tools/apksigner) with `verify --verbose --print-certs`. Compare the certificate fingerprint with a trusted earlier release before updating.
+Download the listed assets into the same directory and run `sha256sum -c SHA256SUMS.txt`. To inspect the APK signature, use [apksigner](https://developer.android.com/tools/apksigner) with `verify --verbose --print-certs`. Compare the certificate fingerprint with a trusted earlier release before updating.
 
 The [packaging script](../scripts/ci/package.sh) expects the Gradle outputs from the [workflow](../.github/workflows/build-release.yml), Android Build Tools 36.0.0, JDK 21, Bash, unzip, OpenSSL and sha256sum. Set `OUT_DIR` to an empty directory to run packaging locally. Reference APKs, private captures, test APKs and signing materials are excluded.

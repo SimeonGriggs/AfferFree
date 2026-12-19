@@ -1,6 +1,6 @@
 # Bike+ USB diagnostic capture
 
-Use the **usb-debug** artifact from a successful AfferFree build. It contains the signed debug APK, this guide and SHA256SUMS.txt. Normal release APKs omit the USB logger. The app uses direct USB only.
+For the v0.2.1 retest, [download the diagnostic APK directly](https://github.com/doudar/AfferFree/releases/download/v0.2.1/AfferFree-0.2.1-usb-debug.apk). Other builds provide a **usb-debug** Actions artifact containing the signed debug APK, this guide and SHA256SUMS.txt. Normal release APKs omit the USB logger. The app uses direct USB only.
 
 A v0.2.0 tester observed repeated opens with no telemetry even after confirming USB permission and isolating the controller. The one-second delay was the service retry interval. The failure stage on that Bike+ is still unknown.
 
@@ -8,7 +8,7 @@ A v0.2.0 tester observed repeated opens with no telemetry even after confirming 
 
 Keep the Bike+ stationary, give AfferFree exclusive access to the controller and close apps that send it commands. Two owners can repeatedly interrupt each other's USB access. AfferFree does not manage other apps. Startup identifies the controller, sets its clock and requests status. No motor command or workout is needed.
 
-1. Unzip the artifact. Replace `DEVICE` with the Bike+ entry from `adb devices -l` and `VERSION` with the version on the APK. Install from the extracted folder.
+1. If you downloaded a ZIP, extract it first. Replace `DEVICE` with the Bike+ entry from `adb devices -l` and `VERSION` with the version on the APK, such as `0.2.1`. Install from the folder containing the APK.
 
    ```sh
    adb -s DEVICE install -r AfferFree-VERSION-usb-debug.apk

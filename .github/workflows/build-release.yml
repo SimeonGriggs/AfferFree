@@ -87,6 +87,16 @@ jobs:
           AFFERFREE_STORE_PASSWORD: ${{ steps.version.outputs.channel != 'build' && secrets.AFFERFREE_STORE_PASSWORD || '' }}
           AFFERFREE_KEY_PASSWORD: ${{ steps.version.outputs.channel != 'build' && secrets.AFFERFREE_KEY_PASSWORD || '' }}
         run: bash scripts/ci/package.sh
+      - name: Include the Bike+ diagnostic APK in the v0.2.1 prerelease
+        if: steps.version.outputs.channel == 'prerelease' && steps.version.outputs.tag == 'v0.2.1'
+        run: |
+          set -euo pipefail
+          (cd build/usb-debug && sha256sum -c SHA256SUMS.txt)
+          apk=AfferFree-0.2.1-usb-debug.apk
+          cp "build/usb-debug/$apk" build/release/
+          cd build/release
+          sha256sum "./$apk" >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AfferFree-${{ steps.version.outputs.tag }}
@@ -130,6 +140,19 @@ jobs:
           if [[ "$CHANNEL" == prerelease ]]; then flags+=(--prerelease); fi
           docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$TAG"
           {
+            debug="AfferFree-${TAG#v}-usb-debug.apk"
+            if [[ -f "$debug" ]]; then
+              echo "### Bike+ USB retest"
+              echo
+              echo "**[Download $debug]($GITHUB_SERVER_URL/$GH_REPO/releases/download/$TAG/$debug)** · [Capture instructions]($docs/docs/BIKE_PLUS_USB.md)"
+              echo
+              echo 'For the Bike+ telemetry issue, install the debug APK and capture about 20 seconds of `AfferFreeUsb` logs with the controller available exclusively to AfferFree. The trace shows interface claims, CDC setup, transfer byte counts and the first valid sample. Physical Bike+ telemetry still needs confirmation.'
+              echo
+              echo 'The debug and regular APKs share a package name and use different signing keys. To switch from the v0.2.0 test build or between these APKs, uninstall only `org.afferfree` first. This clears its app data. Grant USB access again if prompted.'
+              echo
+              echo '### Regular build'
+              echo
+            fi
             echo 'AfferFree reads Bike, Bike+ and Tread controllers directly over USB. Hardware support is experimental.'
             echo
             echo 'Use the matching service and client library. Version 0.2.0 could use Affernet. The USB-only client rejects that version. The original Bike requires a dedicated FTDI USB serial adapter.'
