@@ -1,0 +1,123 @@
+package org.afferfree;
+
+import android.os.Bundle;
+import android.os.RemoteCallbackList;
+import android.os.RemoteException;
+
+import org.afferfree.client.IAfferFree;
+import org.afferfree.client.IMetricsListener;
+import org.afferfree.protocol.BikeStatus;
+import org.afferfree.protocol.Control;
+import org.afferfree.protocol.Prism;
+import org.afferfree.protocol.V1Status;
+
+import static org.afferfree.client.AfferFree.*;
+
+/** One IPC contract across all models. Only the service I/O thread publishes samples. */
+final class ServiceApi extends IAfferFree.Stub {
+    private final BikeBinder.Controller bike;
+    private final TreadBinder.Controller tread;
+    private final RemoteCallbackList<IMetricsListener> listeners = new RemoteCallbackList<>();
+    private volatile Bundle last;
+    private long sequence;
+
+    ServiceApi(BikeBinder.Controller bike, TreadBinder.Controller tread) {
+        this.bike = bike;
+        this.tread = tread;
+    }
+
+    @Override public Bundle getLatest() {
+        Bundle sample = last;
+        return isFresh(sample) ? new Bundle(sample) : null;
+    }
+
+    @Override public void subscribe(IMetricsListener listener) {
+        if (listener == null) throw new IllegalArgumentException("Missing listener");
+        listeners.register(listener);
+    }
+
+    @Override public void unsubscribe(IMetricsListener listener) {
+        if (listener != null) listeners.unregister(listener);
+    }
+
+    private Bundle sample(String machine, boolean tablet, long received) {
+        Bundle b = new Bundle();
+        b.putString(MACHINE, machine);
+        b.putString(SOURCE, tablet ? TABLET : USB);
+        b.putLong(RECEIVED_MS, received);
+        b.putLong(SEQUENCE, ++sequence);
+        return b;
+    }
+
+    void original(V1Status s, boolean tablet, long received) {
+        Bundle b = sample(BIKE, tablet, received);
+        b.putInt(RPM, s.rpm);
+        b.putDouble(WATTS, s.watts());
+        b.putInt(RESISTANCE, s.resistance);
+        if (s.adc >= 0) b.putInt(ADC, s.adc);
+        publish(b);
+    }
+
+    void plus(BikeStatus s, long received) {
+        Bundle b = sample(BIKE_PLUS, false, received);
+        b.putInt(RPM, s.rpm);
+        b.putDouble(WATTS, s.watts());
+        b.putInt(RESISTANCE, s.resistance);
+        b.putInt(TARGET_RESISTANCE, s.target);
+        b.putInt(MOTOR_POSITION, s.position);
+        if (s.powerMode != 0) b.putInt(TARGET_WATTS, s.setPoint);
+        publish(b);
+    }
+
+    void treadmill(TreadParcel s, boolean tablet, boolean lockKnown, long received) {
+        Bundle b = sample(TREAD, tablet, received);
+        b.putDouble(SPEED_MPH, s.value(TreadParcel.SPEED) / 10.0);
+        b.putDouble(GRADE_PERCENT, s.value(TreadParcel.INCLINE) / 10.0);
+        b.putDouble(TARGET_SPEED_MPH, s.value(TreadParcel.TARGET_SPEED) / 10.0);
+        b.putDouble(TARGET_GRADE_PERCENT, s.value(TreadParcel.TARGET_INCLINE) / 10.0);
+        b.putDouble(MAX_SPEED_MPH, s.value(TreadParcel.MAX_SPEED) / 10.0);
+        b.putDouble(MAX_GRADE_PERCENT, s.value(TreadParcel.MAX_INCLINE) / 10.0);
+        b.putInt(MOTOR_RPM, s.value(TreadParcel.RPM));
+        b.putInt(SAFETY_KEY, s.value(TreadParcel.KEY));
+        if (lockKnown) b.putBoolean(TREAD_LOCKED, s.value(TreadParcel.LOCK) != 0);
+        b.putInt(PERSON_PRESENT, s.value(TreadParcel.PERSON));
+        publish(b);
+    }
+
+    private void publish(Bundle sample) {
+        last = sample;
+        int count = listeners.beginBroadcast();
+        try {
+            for (int i = 0; i < count; i++) {
+                try {
+                    IMetricsListener listener = listeners.getBroadcastItem(i);
+                    if (sample == null) listener.onDisconnected();
+                    else listener.onMetrics(new Bundle(sample));
+                } catch (RemoteException | RuntimeException ignored) {
+                    // A lost listener must not suppress other deliveries.
+                }
+            }
+        } finally {
+            listeners.finishBroadcast();
+        }
+    }
+
+    void offline() {
+        if (last != null) publish(null);
+    }
+
+    void close() {
+        offline();
+        listeners.kill();
+    }
+
+    @Override public void setResistance(int percent) { bike.send(Control.RESISTANCE, percent); }
+    @Override public void setTargetPower(int watts) { bike.send(Control.POWER, watts); }
+    @Override public void stopTargetPower() { bike.send(Control.POWER_OFF, null); }
+    @Override public void setMotorPosition(int position) { bike.send(Control.POSITION, position); }
+    @Override public void homeMotor() { bike.send(Control.HOME, null); }
+    @Override public void calibrateBike() { bike.send(Control.CALIBRATE, null); }
+    @Override public void setSpeed(int tenthsMph) { tread.adjust(Prism.Control.SPEED, tenthsMph); }
+    @Override public void setIncline(int tenthsPercent) { tread.adjust(Prism.Control.INCLINE, tenthsPercent); }
+    @Override public void stopBelt() { tread.adjust(Prism.Control.SPEED, 0); }
+}

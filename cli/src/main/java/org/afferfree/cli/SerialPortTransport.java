@@ -1,8 +1,10 @@
 package org.afferfree.cli;
 
 import com.fazecast.jSerialComm.SerialPort;
+import org.afferfree.protocol.Prism;
 import org.afferfree.protocol.Titan;
 import org.afferfree.protocol.Transport;
+import org.afferfree.protocol.V1;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -10,24 +12,50 @@ import java.util.List;
 
 final class SerialPortTransport implements Transport {
     private final SerialPort port;
+    enum Family { BIKE, PLUS, TREAD }
+    final Family family;
+
+    static Family model(int vendor, int product) {
+        if (vendor == Titan.VENDOR && product == Titan.PRODUCT) return Family.PLUS;
+        if (vendor == Prism.VENDOR && product == Prism.PRODUCT) return Family.TREAD;
+        if (vendor == 0x0403 && (product == 0x6001 || product == 0x6015)) return Family.BIKE;
+        return null;
+    }
+
+    static Family model(SerialPort p) { return model(p.getVendorID(), p.getProductID()); }
 
     static List<SerialPort> detected() {
         return Arrays.stream(SerialPort.getCommPorts())
-                .filter(p -> p.getVendorID() == Titan.VENDOR && p.getProductID() == Titan.PRODUCT)
+                .filter(p -> model(p) != null)
                 .toList();
     }
 
-    SerialPortTransport(String name) throws IOException {
+    SerialPortTransport(String name, Family expected) throws IOException {
         if ("auto".equals(name)) {
-            List<SerialPort> bikes = detected();
-            if (bikes.size() != 1) throw new IOException("Expected one Titan, found " + bikes.size());
-            port = bikes.get(0);
+            List<SerialPort> matches = detected().stream()
+                    .filter(p -> expected == null ? model(p) != Family.BIKE : expected == model(p))
+                    .toList();
+            if (matches.size() != 1) throw new IOException("Expected one matching port, found " + matches.size());
+            port = matches.get(0);
         } else {
             port = Arrays.stream(SerialPort.getCommPorts())
                     .filter(p -> name.equals(p.getSystemPortName()) || name.equals(p.getSystemPortPath()))
                     .findFirst().orElseThrow(() -> new IOException("Port not found: " + name));
         }
-        port.setComPortParameters(Titan.BAUD, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
+        Family identified = model(port);
+        if (identified != null && identified != Family.BIKE && expected != null && identified != expected) {
+            throw new IOException("Wrong controller for " + expected);
+        }
+        if (expected == null && identified == Family.BIKE) {
+            throw new IOException("For an original Bike adapter, specify monitor bike PORT");
+        }
+        family = expected != null ? expected : identified != null ? identified : Family.PLUS;
+        int baud = switch (family) {
+            case BIKE -> V1.BAUD;
+            case PLUS -> Titan.BAUD;
+            case TREAD -> Prism.BAUD;
+        };
+        port.setComPortParameters(baud, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
         port.setFlowControl(SerialPort.FLOW_CONTROL_DISABLED);
         if (!port.openPort()) throw new IOException("Cannot open " + port.getSystemPortPath());
         port.flushIOBuffers();

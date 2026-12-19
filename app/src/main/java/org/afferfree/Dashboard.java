@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -17,7 +18,11 @@ import android.widget.Toast;
 
 import org.afferfree.protocol.BikeStatus;
 import org.afferfree.protocol.Control;
+import org.afferfree.protocol.Prism;
+import org.afferfree.protocol.V1Status;
 
+import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,25 +42,51 @@ public final class Dashboard extends Activity implements ServiceConnection {
         HOME("Home motor", Control.HOME),
         CALIBRATE("Calibrate", Control.CALIBRATE),
         CLEAR("Clear firmware errors", Control.CLEAR_ERRORS),
-        CLOCK("Sync clock", Control.SYNC_TIME);
+        CLOCK("Sync clock", Control.SYNC_TIME),
+        GRADE("Incline (%)", Prism.Control.INCLINE),
+        SPEED("Speed (mph)", Prism.Control.SPEED),
+        STOP("Stop belt", Prism.Control.SPEED);
 
         final String label;
         final Control command;
+        final Prism.Control tread;
 
         Action(String label, Control command) {
             this.label = label;
             this.command = command;
+            this.tread = null;
+        }
+
+        Action(String label, Prism.Control command) {
+            this.label = label;
+            this.command = null;
+            this.tread = command;
+        }
+
+        boolean takesValue() { return tread == null ? command.takesValue() : this != STOP; }
+
+        int hint() {
+            return switch (this) {
+                case GRADE -> R.string.grade_range;
+                case SPEED -> R.string.speed_range;
+                case STOP -> R.string.stop_hint;
+                default -> R.string.direct;
+            };
         }
     }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService writes = Executors.newSingleThreadExecutor();
-    private BikeBinder.Controller bike;
+    private BikeService bike;
+    private Machine displayed;
+    private boolean tablet;
     private boolean bound, sending;
     private Action selected;
     private Button command, send;
     private EditText value;
     private TextView range, state, hint, watts, rpm, resistance, details;
+    private TextView firstLabel, secondLabel, thirdLabel, controller, actionTitle, actionHint;
+    private View actions, readings, metricsTitle;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -76,9 +107,20 @@ public final class Dashboard extends Activity implements ServiceConnection {
         rpm = findViewById(R.id.rpm);
         resistance = findViewById(R.id.resistance);
         details = findViewById(R.id.details);
+        firstLabel = findViewById(R.id.first_label);
+        secondLabel = findViewById(R.id.second_label);
+        thirdLabel = findViewById(R.id.third_label);
+        controller = findViewById(R.id.controller);
+        actionTitle = findViewById(R.id.action_title);
+        actionHint = findViewById(R.id.action_hint);
+        actions = findViewById(R.id.actions);
+        readings = findViewById(R.id.readings);
+        metricsTitle = findViewById(R.id.metrics_title);
         select(saved == null ? Action.RESISTANCE : Action.valueOf(saved.getString("command")));
         command.setOnClickListener(v -> {
-            Action[] actions = Action.values();
+            boolean treadmill = displayed == Machine.TREAD;
+            Action[] actions = Arrays.stream(Action.values()).filter(a -> (a.tread != null) == treadmill)
+                    .toArray(Action[]::new);
             String[] labels = new String[actions.length];
             for (int i = 0; i < actions.length; i++) labels[i] = actions[i].label;
             new AlertDialog.Builder(this).setTitle(R.string.select)
@@ -97,21 +139,29 @@ public final class Dashboard extends Activity implements ServiceConnection {
         command.setText(getString(R.string.command_format, action.label));
         value.setText("");
         value.setError(null);
-        value.setVisibility(action.command.takesValue() ? View.VISIBLE : View.GONE);
-        range.setText(action.command.takesValue()
-                ? getString(R.string.range, action.command.min, action.command.max) : getString(R.string.direct));
+        value.setVisibility(action.takesValue() ? View.VISIBLE : View.GONE);
+        value.setInputType(InputType.TYPE_CLASS_NUMBER
+                | (action.tread == null ? 0 : InputType.TYPE_NUMBER_FLAG_DECIMAL));
+        range.setText(action.command != null && action.takesValue()
+                ? getString(R.string.range, action.command.min, action.command.max) : getString(action.hint()));
     }
 
     private void sendSelected() {
-        BikeBinder.Controller controller = bike;
+        BikeService controller = bike;
         if (controller == null || sending) return;
         Action action = selected;
         String input = value.getText().toString();
         Integer number;
         try {
-            number = input.isEmpty() ? null : Integer.valueOf(input);
-            action.command.encode(number);
-        } catch (IllegalArgumentException e) {
+            if (action.tread == null) {
+                number = input.isEmpty() ? null : Integer.valueOf(input);
+                action.command.encode(number);
+            } else {
+                number = action == Action.STOP ? 0 : new BigDecimal(input.replace(',', '.'))
+                        .movePointRight(1).intValueExact();
+                action.tread.encode(number);
+            }
+        } catch (IllegalArgumentException | ArithmeticException e) {
             value.setError(range.getText());
             return;
         }
@@ -120,7 +170,8 @@ public final class Dashboard extends Activity implements ServiceConnection {
         writes.execute(() -> {
             String result;
             try {
-                controller.send(action.command, number);
+                if (action.tread == null) controller.send(action.command, number);
+                else controller.adjust(action.tread, number);
                 result = getString(R.string.sent, action.label);
             } catch (IllegalStateException | IllegalArgumentException e) {
                 result = e.getMessage();
@@ -135,24 +186,94 @@ public final class Dashboard extends Activity implements ServiceConnection {
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
-            render(bike == null ? null : bike.snapshot());
+            render();
             ui.postDelayed(this, 150);
         }
     };
 
-    private void render(BikeStatus s) {
-        boolean live = s != null;
-        send.setEnabled(live && !sending);
+    private void configure(Machine machine, boolean viaTablet) {
+        if (displayed == machine && tablet == viaTablet) return;
+        displayed = machine;
+        tablet = viaTablet;
+        boolean tread = machine == Machine.TREAD;
+        boolean controls = machine == Machine.PLUS || tread && tablet;
+        if (controls && (selected.tread != null) != tread) select(tread ? Action.GRADE : Action.RESISTANCE);
+        readings.setVisibility(machine == Machine.NONE ? View.GONE : View.VISIBLE);
+        metricsTitle.setVisibility(readings.getVisibility());
+        firstLabel.setText(tread ? R.string.speed_label : R.string.power);
+        secondLabel.setText(tread ? R.string.grade_label : R.string.rpm);
+        thirdLabel.setText(tread ? R.string.key_label : R.string.resistance);
+        controller.setText(switch (machine) {
+            case NONE -> R.string.equipment;
+            case PLUS -> R.string.usb_id;
+            case BIKE -> tablet ? R.string.bike_id : R.string.bike_usb;
+            case TREAD -> tablet ? R.string.tread_id : R.string.tread_usb;
+        });
+        actionTitle.setText(switch (machine) {
+            case NONE -> R.string.connection_title;
+            case PLUS -> R.string.control;
+            case BIKE -> R.string.manual_title;
+            case TREAD -> R.string.tread_control;
+        });
+        actions.setVisibility(controls ? View.VISIBLE : View.GONE);
+        actionHint.setVisibility(controls ? View.GONE : View.VISIBLE);
+        actionHint.setText(tread ? R.string.usb_tread_hint
+                : machine == Machine.BIKE ? R.string.manual_hint : R.string.waiting_hint);
+    }
+
+    private static String decimal(int tenths) {
+        return BigDecimal.valueOf(tenths, 1).toPlainString();
+    }
+
+    private static String reading(String text) {
+        return text == null || text.isEmpty() ? "—" : text;
+    }
+
+    private void render() {
+        Machine machine = bike == null ? Machine.NONE : bike.machine();
+        render(machine, bike != null && bike.viaTablet(),
+                bike == null ? getString(R.string.waiting) : bike.message(),
+                machine == Machine.PLUS ? bike.snapshot() : null,
+                machine == Machine.BIKE ? bike.bike() : null,
+                machine == Machine.TREAD ? bike.tread() : null);
+    }
+
+    void render(Machine machine, boolean viaTablet, String message, BikeStatus s, V1Status v, TreadParcel t) {
+        configure(machine, viaTablet);
+        boolean live = s != null || t != null || v != null;
+        send.setEnabled(!sending && (s != null || t != null && tablet));
         send.setAlpha(send.isEnabled() ? 1f : 0.45f);
-        state.setText(bike == null ? getString(R.string.waiting) : bike.message());
+        state.setText(message);
         state.setTextColor(live ? 0xffc2f861 : 0xffffd08c);
-        hint.setText(live ? getString(R.string.online, s.firmware, s.formatV2 ? "V2" : "Legacy")
-                : getString(R.string.connection));
-        watts.setText(live ? Long.toString(Math.round(s.watts())) : "—");
-        rpm.setText(live ? Integer.toString(s.rpm) : "—");
-        resistance.setText(live ? Integer.toString(s.resistance) : "—");
-        details.setText(live ? getString(R.string.details, s.target, s.position, s.load,
-                s.powerMode == 0 ? "Off" : s.setPoint + " W", s.system, s.errors) : getString(R.string.no_data));
+        hint.setText(!live ? getString(R.string.connection)
+                : s != null ? getString(R.string.online, s.firmware, s.formatV2 ? "V2" : "Legacy")
+                : getString(tablet ? R.string.tablet : R.string.direct_usb));
+        if (t != null) {
+            watts.setText(decimal(t.value(TreadParcel.SPEED)));
+            rpm.setText(decimal(t.value(TreadParcel.INCLINE)));
+            resistance.setText(switch (t.value(TreadParcel.KEY)) {
+                case 0 -> getString(R.string.key_out);
+                case 1 -> getString(R.string.key_in);
+                default -> "—";
+            });
+            String lock = getString(!tablet && (bike == null || !bike.supports(Prism.SLEEP_LOCK)) ? R.string.lock_unknown
+                    : t.value(TreadParcel.LOCK) == 0 ? R.string.unlocked : R.string.locked);
+            details.setText(getString(R.string.tread_details, decimal(t.value(TreadParcel.TARGET_SPEED)),
+                    decimal(t.value(TreadParcel.TARGET_INCLINE)), lock, t.value(TreadParcel.RPM),
+                    t.value(TreadParcel.STATE), reading(t.firmware())));
+        } else if (v != null) {
+            watts.setText(getString(R.string.number, Math.round(v.watts())));
+            rpm.setText(getString(R.string.number, v.rpm));
+            resistance.setText(getString(R.string.number, v.resistance));
+            details.setText(getString(R.string.bike_details,
+                    v.adc < 0 ? "—" : Integer.toString(v.adc), v.resistance, reading(v.firmware)));
+        } else {
+            watts.setText(s == null ? "—" : Long.toString(Math.round(s.watts())));
+            rpm.setText(s == null ? "—" : Integer.toString(s.rpm));
+            resistance.setText(s == null ? "—" : Integer.toString(s.resistance));
+            details.setText(s != null ? getString(R.string.details, s.target, s.position, s.load,
+                    s.powerMode == 0 ? "Off" : s.setPoint + " W", s.system, s.errors) : getString(R.string.no_data));
+        }
     }
 
     @Override protected void onStart() {
@@ -163,7 +284,7 @@ public final class Dashboard extends Activity implements ServiceConnection {
     }
 
     @Override public void onServiceConnected(ComponentName name, IBinder service) {
-        bike = ((BikeBinder) service).bike;
+        bike = (BikeService) ((BikeBinder) service).bike;
     }
 
     @Override public void onServiceDisconnected(ComponentName name) { bike = null; }

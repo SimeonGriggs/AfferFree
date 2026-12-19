@@ -1,0 +1,83 @@
+package org.afferfree.protocol;
+
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+
+/** Serialized Prism transactions. A failed request invalidates this connection. */
+public final class TreadSession implements AutoCloseable {
+    private final Transport port;
+    private final LongSupplier now;
+    private Prism platform;
+    private TreadStatus last;
+    private long received;
+    private boolean closed;
+
+    public TreadSession(Transport port) { this(port, System::nanoTime); }
+
+    TreadSession(Transport port, LongSupplier now) {
+        this.port = port;
+        this.now = now;
+    }
+
+    public synchronized Prism connect() throws IOException {
+        if (closed) throw new IOException("Port closed");
+        platform = null;
+        last = null;
+        try {
+            platform = new Prism(Exchange.request(port, Prism.identify(), Prism.SIZE,
+                    Prism.TIMEOUT_MS, now));
+            return platform;
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    public synchronized TreadStatus poll() throws IOException {
+        if (platform == null || closed) throw new IOException("No identified Prism controller");
+        try {
+            byte[] reply = Exchange.request(port, Prism.poll(), platform.statusSize, Prism.TIMEOUT_MS, now);
+            last = new TreadStatus(reply, platform.supports(Prism.VALID_FOOTERS));
+            received = now.getAsLong();
+            return last;
+        } catch (IOException | IllegalArgumentException e) {
+            platform = null;
+            last = null;
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    /** Transmit once. A stop does not require proof of unlock. Never initiate a belt start. */
+    public synchronized void adjust(Prism.Control command, int tenths) throws IOException {
+        if (platform == null || closed) throw new IOException("No identified Prism controller");
+        command.validate(tenths);
+        if (!command.isStop(tenths)) {
+            if (last == null || now.getAsLong() - received > TimeUnit.MILLISECONDS.toNanos(500)) {
+                throw new IllegalStateException("Waiting for fresh Tread data");
+            }
+            if (!platform.supports(Prism.SLEEP_LOCK) || !platform.supports(Prism.VALID_FOOTERS)) {
+                throw new IllegalStateException("Controller cannot confirm Tread Lock");
+            }
+            command.checkState(tenths, last.sleepLock(), last.key, last.state, last.scState,
+                    last.personDetection(), last.person, last.speed, last.targetSpeed,
+                    command == Prism.Control.SPEED ? last.maxSpeed : last.maxIncline);
+        }
+        last = null;
+        try {
+            byte[] reply = Exchange.request(port, command.encode(tenths), 84, Prism.TIMEOUT_MS, now);
+            command.checkReply(reply, platform.supports(Prism.VALID_FOOTERS));
+        } catch (IOException | IllegalArgumentException e) {
+            platform = null;
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
+    @Override public synchronized void close() throws IOException {
+        platform = null;
+        last = null;
+        if (!closed) {
+            closed = true;
+            port.close();
+        }
+    }
+}

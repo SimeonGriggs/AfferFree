@@ -1,0 +1,127 @@
+name: Build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Create the project version tag and publish the tested main commit'
+        type: choice
+        default: build
+        options: [build, prerelease, release]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      channel: ${{ steps.version.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify version and release request
+        id: version
+        env:
+          REQUEST: ${{ inputs.publish }}
+        run: |
+          version=$(sed -n 's/^afferfreeVersion=//p' gradle.properties)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          tag="v$version"
+          channel=build
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "$tag" ]] || { echo "Expected tag $tag"; exit 1; }
+            channel=release
+            if [[ "$tag" == v0.* ]]; then channel=prerelease; fi
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUEST" != build ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Publish from main"; exit 1; }
+            channel="$REQUEST"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Test, lint and assemble
+        run: |
+          ./gradlew --no-daemon --console=plain \
+            :protocol:test :cli:test :app:lintDebug :client:lintDebug \
+            :app:assembleDebug :app:assembleDebugAndroidTest :client:assembleDebugAndroidTest \
+            :app:assembleRelease :client:assembleRelease :cli:distZip sourceZip
+      - name: Allow emulator acceleration
+        run: sudo chown "$USER" /dev/kvm
+      - name: Test Binder integration with a separate Android client
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash scripts/ci/device-tests.sh
+      - name: Package and verify artifacts
+        env:
+          AFFERFREE_KEYSTORE_BASE64: ${{ steps.version.outputs.channel != 'build' && secrets.AFFERFREE_KEYSTORE_BASE64 || '' }}
+          AFFERFREE_KEY_ALIAS: ${{ steps.version.outputs.channel != 'build' && secrets.AFFERFREE_KEY_ALIAS || '' }}
+          AFFERFREE_STORE_PASSWORD: ${{ steps.version.outputs.channel != 'build' && secrets.AFFERFREE_STORE_PASSWORD || '' }}
+          AFFERFREE_KEY_PASSWORD: ${{ steps.version.outputs.channel != 'build' && secrets.AFFERFREE_KEY_PASSWORD || '' }}
+        run: bash scripts/ci/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: AfferFree-${{ steps.version.outputs.tag }}
+          path: build/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: needs.build.outputs.channel != 'build' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: release-${{ needs.build.outputs.tag }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: AfferFree-${{ needs.build.outputs.tag }}
+          path: release
+      - name: Tag the tested commit and publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists. Refusing to replace it."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          fi
+          actual=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          [[ "$actual" == "$GITHUB_SHA" ]] || { echo 'Tag target changed'; exit 1; }
+          flags=()
+          if [[ "$CHANNEL" == prerelease ]]; then flags+=(--prerelease); fi
+          echo 'Android service and client library for Bike, Bike+ and Tread. Hardware support is experimental.' > ../notes.md
+          if compgen -G '*-test-key.apk' >/dev/null; then
+            echo >> ../notes.md
+            echo 'This APK uses a single-build test key. Updating from a different signature requires uninstalling the previous app first, which removes its app data.' >> ../notes.md
+          fi
+          gh release create "$TAG" --verify-tag --title "AfferFree $TAG" --generate-notes \
+            --notes-file ../notes.md "${flags[@]}" ./*.apk ./*.aar ./*.zip SHA256SUMS.txt

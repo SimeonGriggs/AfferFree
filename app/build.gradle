@@ -10,8 +10,8 @@ android {
         applicationId = 'org.afferfree'
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = '0.1.0'
+        versionCode = providers.gradleProperty('afferfreeVersionCode').get().toInteger()
+        versionName = providers.gradleProperty('afferfreeVersion').get()
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
     compileOptions {
@@ -22,6 +22,7 @@ android {
 
 dependencies {
     implementation project(':protocol')
+    implementation project(':client')
     androidTestImplementation 'androidx.test:runner:1.5.2'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
 }

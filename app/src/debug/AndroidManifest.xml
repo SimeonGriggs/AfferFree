@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only instrumentation needs to discover the separate consumer app. -->
+    <queries>
+        <package android:name="org.afferfree.client.test" />
+    </queries>
+</manifest>

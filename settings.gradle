@@ -15,5 +15,5 @@ dependencyResolutionManagement {
 rootProject.name = 'AfferFree'
 include ':protocol', ':cli'
 if (!providers.gradleProperty('desktopOnly').isPresent()) {
-    include ':app'
+    include ':app', ':client'
 }

@@ -2,13 +2,9 @@ package org.afferfree;
 
 import android.os.Binder;
 import android.os.IBinder;
-import android.os.IInterface;
 import android.os.Parcel;
-import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.SystemClock;
-
-import java.util.function.Consumer;
 
 import org.afferfree.protocol.BikeStatus;
 import org.afferfree.protocol.Control;
@@ -28,7 +24,7 @@ final class BikeBinder extends Binder {
     }
 
     final Controller bike;
-    private final RemoteCallbackList<IInterface> listeners = new RemoteCallbackList<>();
+    private final Callbacks listeners = new Callbacks(CALLBACK);
     private volatile int reportMs;
     private long lastReport;
     private long calibrationStart;
@@ -95,10 +91,7 @@ final class BikeBinder extends Binder {
         if (code == 15 || code == 16) {
             IBinder client = in.readStrongBinder();
             in.readString(); // client name
-            if (client == null) throw new IllegalArgumentException("Missing callback binder");
-            IInterface listener = () -> client;
-            if (code == 15) listeners.register(listener);
-            else listeners.unregister(listener);
+            listeners.update(client, code == 15);
             out.writeNoException();
             return true;
         }
@@ -168,18 +161,18 @@ final class BikeBinder extends Binder {
         lastReport = 0;
         previousError = -1;
         calibrationStart = 0;
-        broadcast(2, p -> p.writeLong(15));
+        listeners.broadcast(2, p -> p.writeLong(15));
     }
 
     void publish(BikeStatus s) {
         long now = SystemClock.elapsedRealtime();
         if (lastReport == 0 || now - lastReport >= reportMs) {
             lastReport = now;
-            broadcast(1, p -> BikeParcel.write(p, s));
+            listeners.broadcast(1, p -> BikeParcel.write(p, s));
         }
         int error = s.system >= 4 && s.system <= 7 && s.errorIndex >= 1 && s.errorIndex <= 5
                 ? s.errorCode(s.errorIndex - 1) : -1;
-        if (error >= 0 && error != previousError) broadcast(2, p -> p.writeLong(error));
+        if (error >= 0 && error != previousError) listeners.broadcast(2, p -> p.writeLong(error));
         previousError = error;
         if (s.calibration != 0 || calibrationStart != 0) calibration(s, now);
     }
@@ -198,42 +191,22 @@ final class BikeBinder extends Binder {
         int percent = done ? (calibrationError == 0 ? 100 : 0)
                 : (int) Math.min(99, (now - calibrationStart) * 100 / duration + 1);
         if (done) calibrationStart = 0;
-        broadcast(3, p -> {
+        listeners.broadcast(3, p -> {
             p.writeInt(percent);
             p.writeInt(done && calibrationError == 0 ? 1 : 0);
             p.writeLong(done ? calibrationError : 0);
         });
     }
 
-    void boardSerial(String value) { broadcast(6, p -> p.writeString(value)); }
+    void boardSerial(String value) { listeners.broadcast(6, p -> p.writeString(value)); }
 
     void diagnosticData(int code, byte[] bytes) {
-        broadcast(code, p -> {
+        listeners.broadcast(code, p -> {
             p.writeInt(1);
             p.writeInt(bytes.length);
             p.writeByteArray(bytes);
         });
     }
 
-    private void broadcast(int code, Consumer<Parcel> encode) {
-        int count = listeners.beginBroadcast();
-        try {
-            for (int i = 0; i < count; i++) {
-                Parcel data = Parcel.obtain();
-                try {
-                    data.writeInterfaceToken(CALLBACK);
-                    encode.accept(data);
-                    listeners.getBroadcastItem(i).asBinder().transact(code, data, null, IBinder.FLAG_ONEWAY);
-                } catch (RemoteException | RuntimeException ignored) {
-                    // A failed listener must not interrupt polling or subsequent clients.
-                } finally {
-                    data.recycle();
-                }
-            }
-        } finally {
-            listeners.finishBroadcast();
-        }
-    }
-
-    void close() { listeners.kill(); }
+    void close() { listeners.close(); }
 }

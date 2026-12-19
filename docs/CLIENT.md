@@ -1,0 +1,130 @@
+# Android clients
+
+Use the `client` Android library from a service, activity or another process. The generated [IAfferFree](../client/src/main/aidl/org/afferfree/client/IAfferFree.aidl) contract carries both live readings and motor requests. The client runs on Android 8 or later without a vendor library or direct hardware access.
+
+## Add the library
+
+Build with `./gradlew :client:assembleRelease`, or download the client AAR. Copy it to `app/libs/afferfree-client.aar` in your project. In the consuming module's Gradle dependencies, add
+
+```kotlin
+implementation(files("libs/afferfree-client.aar"))
+```
+
+The merged manifest requests `org.afferfree.permission.BIKE` and declares package visibility for `org.afferfree`. This normal permission gives every declaring app access to readings **and motor commands**. Install client apps you trust.
+
+## Bind from a service
+
+The example uses a single worker for Binder requests. Create the connection in your service's `onCreate`, call `bind` once and call `close` in `onDestroy`. The reading callback runs on Binder threads. Hand off slow work to your own processing queue.
+
+```kotlin
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.IBinder
+import android.os.RemoteException
+import org.afferfree.client.AfferFree
+import org.afferfree.client.IAfferFree
+import org.afferfree.client.IMetricsListener
+import java.util.concurrent.Executors
+
+class Equipment(
+    private val context: Context,
+    private val receive: (Bundle?) -> Unit,
+    private val failure: (Exception) -> Unit
+) : ServiceConnection, AutoCloseable {
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var remote: IAfferFree? = null
+    private var bound = false
+
+    private val listener = object : IMetricsListener.Stub() {
+        override fun onMetrics(sample: Bundle) {
+            if (AfferFree.isFresh(sample)) receive(sample)
+        }
+        override fun onDisconnected() = receive(null)
+    }
+
+    fun bind(): Boolean {
+        if (!bound) bound = context.bindService(AfferFree.intent(), this, Context.BIND_AUTO_CREATE)
+        return bound
+    }
+
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+        val api = IAfferFree.Stub.asInterface(binder)
+        remote = api
+        worker.execute {
+            try {
+                if (remote === api) api.subscribe(listener)
+            } catch (e: RemoteException) { failure(e) }
+        }
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+        remote = null
+        receive(null)
+    }
+
+    fun command(send: (IAfferFree) -> Unit) {
+        val api = remote ?: return failure(IllegalStateException("Service offline"))
+        worker.execute {
+            if (remote !== api) return@execute
+            try { send(api) } catch (e: Exception) { failure(e) }
+        }
+    }
+
+    override fun close() {
+        val api = remote
+        remote = null
+        worker.execute {
+            try { api?.unsubscribe(listener) } catch (_: RemoteException) { }
+        }
+        worker.shutdown()
+        if (bound) context.unbindService(this)
+        bound = false
+    }
+}
+```
+
+Subscription starts with the next sample. `api.latest` in Kotlin or `api.getLatest()` in Java returns a defensive snapshot, or null when offline. `onDisconnected()` reports sensor loss while the service stays bound. Android's `onServiceDisconnected` indicates loss of the service process. Recreate a binding after `onBindingDied`. Stop displaying a previously cached reading once `AfferFree.isFresh(sample)` is false, even if the client has not received a disconnect callback.
+
+## Sample fields
+
+Use constants from [AfferFree.java](../client/src/main/java/org/afferfree/client/AfferFree.java). Presence depends on the machine. Check `containsKey` before interpreting an optional value. A missing field carries no measurement. A zero value can be a real reading.
+
+| Constants | Bundle type | Meaning |
+| --- | --- | --- |
+| `MACHINE` | String | `BIKE`, `BIKE_PLUS` or `TREAD` |
+| `SOURCE` | String | `TABLET` or `USB` |
+| `RECEIVED_MS` | long | Android elapsed realtime, in ms, for freshness on this device |
+| `SEQUENCE` | long | Increasing counter within the service lifetime |
+| `RPM`, `RESISTANCE` | int | Bike crank rpm and resistance 0–100 |
+| `WATTS` | double | Bike power in watts |
+| `ADC` | int | Original Bike sensor reading when available |
+| `TARGET_RESISTANCE`, `MOTOR_POSITION`, `TARGET_WATTS` | int | Bike+ targets and motor position. Target watts is present during power mode |
+| `SPEED_MPH`, `TARGET_SPEED_MPH`, `MAX_SPEED_MPH` | double | Tread speed in miles per hour |
+| `GRADE_PERCENT`, `TARGET_GRADE_PERCENT`, `MAX_GRADE_PERCENT` | double | Tread incline in percent |
+| `MOTOR_RPM` | int | Tread drive motor rpm |
+| `PERSON_PRESENT`, `SAFETY_KEY` | int | Tread sensor readings. A key value of 1 means present, 0 means removed |
+| `TREAD_LOCKED` | boolean | Tread lock when known. Absence means unknown |
+
+## Send motor commands
+
+Use a fresh reading to choose the applicable command. Each example represents a separate request from a user or workout controller. The dashboard does not need to be open.
+
+| Client call | Effect |
+| --- | --- |
+| `equipment.command { it.setResistance(45) }` | Bike+ resistance 45 |
+| `equipment.command { it.setTargetPower(220) }` | Bike+ auto-follow target 220 W |
+| `equipment.command { it.stopTargetPower() }` | End power auto-follow |
+| `equipment.command { it.setMotorPosition(3000) }` | Bike+ stepper position in the range 0–8000 |
+| `equipment.command { it.homeMotor() }` | Bike+ homing cycle |
+| `equipment.command { it.calibrateBike() }` | Bike+ calibration |
+| `equipment.command { it.setSpeed(65) }` | Running Tread belt target **6.5 mph** |
+| `equipment.command { it.setIncline(35) }` | Tread grade target **3.5%** |
+| `equipment.command { it.stopBelt() }` | Request zero belt speed |
+
+**Tread parameters are integer tenths.** Speed uses steps of 1 and incline steps of 5. Both top out at 125 or the controller's lower limit. AfferFree checks freshness, reported lock, key, controller state and person detection before adjustments. Start the belt on the machine. A stop request can pass without an unlocked reading. See [Tread transport requirements](EQUIPMENT.md#tread).
+
+Wrong equipment, stale readings or unavailable controller state can throw `IllegalStateException`. Out-of-range values can throw `IllegalArgumentException`. Handle `RemoteException` for Binder failures. A successful call indicates the request was handed to the transport. Watch the next reading for the reported target and actual effect. Commands are never queued for a future connection. The original Bike's resistance is manual.
+
+The lower-level [Affernet interfaces](ANDROID.md) also expose model-specific settings and diagnostics.

@@ -10,25 +10,27 @@
             android:textColor="#FFD08C" android:layout_marginTop="22dp" android:textSize="18sp" />
         <TextView style="@style/Label" android:id="@+id/hint" android:layout_marginTop="6dp"
             android:lineSpacingExtra="3dp" android:text="@string/connection" />
-        <TextView style="@style/Label.Section" android:text="@string/metrics"/>
-        <LinearLayout style="@style/Panel" android:orientation="horizontal" android:paddingVertical="22dp">
+        <TextView style="@style/Label.Section" android:id="@+id/metrics_title" android:text="@string/metrics"/>
+        <LinearLayout style="@style/Panel" android:id="@+id/readings" android:orientation="horizontal" android:paddingVertical="22dp">
             <LinearLayout style="@style/Column">
                 <TextView style="@style/Reading" android:id="@+id/watts" android:textColor="#C2F861"/>
-                <TextView style="@style/Label" android:text="@string/power"/>
+                <TextView style="@style/Label" android:id="@+id/first_label" android:text="@string/power"/>
             </LinearLayout>
             <LinearLayout style="@style/Column">
                 <TextView style="@style/Reading" android:id="@+id/rpm" />
-                <TextView style="@style/Label" android:text="@string/rpm"/>
+                <TextView style="@style/Label" android:id="@+id/second_label" android:text="@string/rpm"/>
             </LinearLayout>
             <LinearLayout style="@style/Column">
                 <TextView style="@style/Reading" android:id="@+id/resistance" />
-                <TextView style="@style/Label" android:text="@string/resistance" />
+                <TextView style="@style/Label" android:id="@+id/third_label" android:text="@string/resistance" />
             </LinearLayout>
         </LinearLayout>
         <LinearLayout style="@style/Lower">
             <LinearLayout style="@style/Section">
-                <TextView style="@style/Label.Section" android:text="@string/control" />
-                <LinearLayout style="@style/Panel" android:orientation="vertical">
+                <TextView style="@style/Label.Section" android:id="@+id/action_title" android:text="@string/control" />
+                <TextView style="@style/Label" android:id="@+id/action_hint" android:background="@drawable/surface"
+                    android:padding="16dp" android:visibility="gone" android:lineSpacingExtra="5dp"/>
+                <LinearLayout style="@style/Panel" android:id="@+id/actions" android:orientation="vertical">
                     <Button android:id="@+id/command" android:layout_width="match_parent" android:layout_height="56dp"
                         android:text="@string/default_command" android:gravity="start|center_vertical"
                         android:textAllCaps="false" android:textSize="17sp"/>
@@ -47,7 +49,7 @@
             </LinearLayout>
             <LinearLayout style="@style/Section.Info">
                 <TextView style="@style/Label.Section" android:text="@string/controller"/>
-                <TextView style="@style/Label" android:text="@string/usb_id" android:textColor="#F4F7F2" android:textSize="16sp"/>
+                <TextView style="@style/Label" android:id="@+id/controller" android:text="@string/usb_id" android:textColor="#F4F7F2" android:textSize="16sp"/>
                 <TextView style="@style/Label" android:id="@+id/details" android:text="@string/no_data"
                     android:lineSpacingExtra="6dp" android:layout_marginTop="8dp" />
             </LinearLayout>

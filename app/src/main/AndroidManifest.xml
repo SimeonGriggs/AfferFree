@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <queries>
+        <package android:name="com.onepeloton.affernetservice" />
+    </queries>
     <permission android:name="org.afferfree.permission.BIKE" android:protectionLevel="normal" />
     <application android:label="AfferFree" android:icon="@drawable/ic_bike"
         android:theme="@style/Theme.AfferFree" android:supportsRtl="true">
@@ -29,9 +32,12 @@
             android:foregroundServiceType="connectedDevice|specialUse"
             android:permission="org.afferfree.permission.BIKE">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keep the local bike sensor Binder service available while waiting for the USB controller to enumerate or reconnect." />
+                android:value="Keep Bike, Bike+ and Tread sensor interfaces available while awaiting a controller or reading the tablet sensor service." />
             <intent-filter>
+                <action android:name="org.afferfree.client.IAfferFree" />
                 <action android:name="com.onepeloton.affernetservice.IBikeInterface" />
+                <action android:name="com.onepeloton.affernetservice.IV1Interface" />
+                <action android:name="com.onepeloton.affernetservice.ITreadInterface" />
             </intent-filter>
         </service>
     </application>

@@ -1,5 +1,7 @@
 # Android service and Binder integration
 
+For new integrations use the [AfferFree client AAR](CLIENT.md). It handles subscriptions, snapshots and motor commands with one binding. The following contracts support existing clients that use Affernet transaction numbers.
+
 AfferFree has its own application ID, `org.afferfree`. An existing app that explicitly selects the stock package needs a small binding change. This project does not modify other apps, use `android.uid.system`, or require `SERIAL_PORT`.
 
 ## Bind a client
@@ -15,7 +17,15 @@ Add the following to the client manifest under `<manifest>`.
 
 The permission has normal protection level. Android grants it at install time. Any installed app declaring it can access the service, including motor commands. It is not an allowlist or an interactive consent dialog.
 
-In a client with a `ServiceConnection` named `connection`, bind with
+Select an action in the following table. Each binding has its own descriptor and listener list. Discovering an exported action alone does not identify a connected machine.
+
+| Machine | Intent action and interface descriptor | Callback descriptor |
+| --- | --- | --- |
+| Bike | `com.onepeloton.affernetservice.IV1Interface` | `com.onepeloton.affernetservice.IV1Callback` |
+| Bike+ | `com.onepeloton.affernetservice.IBikeInterface` | `com.onepeloton.affernetservice.IBikeCallback` |
+| Tread | `com.onepeloton.affernetservice.ITreadInterface` | `com.onepeloton.affernetservice.ITreadCallback` |
+
+In a client with a `ServiceConnection` named `connection`, bind to the selected interface. For example, a Bike+ client uses
 
 ```kotlin
 val descriptor = "com.onepeloton.affernetservice.IBikeInterface"
@@ -62,7 +72,32 @@ fun setResistance(remote: IBinder, value: Int) {
 }
 ```
 
-## Compatibility surface
+## Original Bike
+
+The original Bike publishes `BikeData` on a callback. Subscribe using transaction 1 and unsubscribe using 2. Both take a strong callback binder followed by the client name string. Transaction 4 takes an interval in milliseconds and returns 0 on success. Transaction 11 takes the out-array length 31 and returns an int array of sensor calibration points when available. It reads the active table on the tablet or queries the original Bike sensor directly.
+
+One-way callback 1 starts with the interface token and an int presence flag. The next four longs and two ints follow the same order as the Bike+ snapshot above. The V1 stepper and load-cell slots are zero. The ADC appears later in the [V1 parcel](../app/src/main/java/org/afferfree/V1Parcel.java). Callback 2 reports a long error, including 100 on timeout. Callback 3 forwards calibration progress, completion and error when supplied by the tablet.
+
+## Tread
+
+Register with transaction 48, passing the strong callback binder, a nullable string and the client's own package name. Unregister with 49, passing the binder and the package name. Transaction 47 sets the report interval in milliseconds. Death of a registered listener removes its callback. Transaction 83 accepts the client death token for compatibility.
+
+| Transaction | Operation |
+| --- | --- |
+| 1–16 | Packet timestamp, controller versions, identifiers, state, error and calibration data, time, speed unit, gear ratio, speed and incline limits, zero-incline ADC |
+| 17–20 | Current speed, current incline, target speed, target incline in tenths |
+| 21–24 | Person present, detection enabled, total miles, passthrough timeout |
+| 25–40 | Smartcard metadata, state, errors, safety key (31), action button, LEDs, safety line, buttons and encoders |
+| 41, 42, 44 | Sleep indication and compatibility values for the aggregate error and state getters |
+| 45, 46 | Set speed in tenths of mph or incline in tenths of a percent. Both accept the one-way form |
+| 61–64 | Motor rpm, speed and incline motor serials and board ID |
+| 82, 88 | Tread control flags and direct controller feature test |
+
+One-way callback 1 carries an int presence flag and [TreadData](../app/src/main/java/org/afferfree/TreadParcel.java). Fields 1–40 match the getter numbers. Fields 65 and 67 carry the lock state and control flags. The reader accepts both the 68-field factory and 74-field updated layouts. Direct USB reports a conservative locked value in this legacy interface when the controller cannot establish the lock state. The unified API omits the unknown field.
+
+Callback 2 reports errors including 22 on timeout. The tablet path forwards calibration events on 3, lock changes on 8 and control events on 9. The service does not read or change PINs. [Command checks](EQUIPMENT.md#tread) apply to both Binder APIs. A one-way call cannot return a rejection to its caller. Prefer the synchronous client AAR when the caller needs immediate error feedback.
+
+## Bike+
 
 The target is the 2.4.490 Bike+ API. The service returns a nullable snapshot and expires readings after 500 ms without an update. Individual metric getters throw when offline. The raw 256-byte packet, frame time, error history, load-cell fields and extension data follow the six core fields in [BikeParcel](../app/src/main/java/org/afferfree/BikeParcel.java). Hardware version, legacy ADC and V3 extensions have no corresponding Titan reading and use empty, zero and null respectively.
 
@@ -88,19 +123,20 @@ The bridge does not claim complete stock parity. It does not export stock fake m
 
 ## Startup
 
-The non-exported receiver handles locked boot, completed boot and package replacement. Repeated starts reuse the polling loop. Android 14 and newer use a declared special-use foreground service while the Binder endpoint waits for USB. A successful connection switches to connected-device mode. No network permission is needed. See [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) and [background start conditions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
+The non-exported receiver handles locked boot, completed boot and package replacement. Repeated starts reuse the polling loop. Android 14 and newer use the special-use foreground service type while awaiting hardware or reading the local tablet service. A live USB connection switches to connected-device mode. No network permission is needed. See [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) and [background start conditions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
 
 The service asks for USB access after the user unlocks the host. If permission is denied, reconnect the controller and grant access. Local USB policy, competing owners and OEM boot restrictions can prevent operation. The service starts independently of the USB grant.
 
 ## Verification
 
-Run these on a dedicated emulator after building both APKs. Replace `emulator-5554` with its actual identifier.
+Run these on a dedicated emulator after building the debug app, app tests and client tests. Replace `emulator-5554` with its actual identifier.
 
 ```powershell
 $serial = "emulator-5554"
 adb -s $serial install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s $serial install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s $serial shell am instrument -w org.afferfree.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $serial install -r -t client/build/outputs/apk/androidTest/debug/client-debug-androidTest.apk
+adb -s $serial shell am instrument -w -e ipc true org.afferfree.test/androidx.test.runner.AndroidJUnitRunner
 adb -s $serial shell am start -W -n org.afferfree/.Dashboard
 adb -s $serial shell input keyevent KEYCODE_BACK
 adb -s $serial shell dumpsys activity services org.afferfree
@@ -110,4 +146,6 @@ adb -s $serial shell getprop sys.boot_completed
 adb -s $serial shell dumpsys activity services org.afferfree
 ```
 
-Wait for the boot property to reach 1 before checking the service. An Android 16 emulator showed a single BikeService with `isForeground=true`, `startRequested=true`, and start reason `LOCKED_BOOT_COMPLETED` across two reboot checks. The dashboard was closed before each reboot. The tests exercise real Parcel and Binder transactions using an in-process test controller. External client compatibility and a physical USB grant are separate checks.
+Wait for the boot property to reach 1 before checking the service. An Android 16 emulator showed a single BikeService with `isForeground=true`, `startRequested=true` and start reason `LOCKED_BOOT_COMPLETED`. The dashboard was closed before reboot.
+
+The cross-app test checks the real exported service from a separate process and UID. It then sends IPC requests to simulated controllers to verify the subscription and command paths. The physical original Bike check is separate. Run `BikeTabletTest` with instrumentation arguments `-e hardware v1 -e class org.afferfree.BikeTabletTest` only on an original Bike with the system sensor service. It reads samples and calibration points without writing hardware settings.

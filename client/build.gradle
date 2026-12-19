@@ -1,0 +1,23 @@
+plugins {
+    id 'com.android.library' version '9.1.1'
+}
+
+android {
+    namespace = 'org.afferfree.client'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 26
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    buildFeatures {
+        aidl = true
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+}

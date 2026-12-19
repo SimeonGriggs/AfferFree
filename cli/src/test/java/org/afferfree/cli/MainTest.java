@@ -35,4 +35,37 @@ public class MainTest {
         assertThrows(IllegalArgumentException.class,
                 () -> Main.run(new String[]{"send", "auto", "home", "2"}));
     }
+
+    @Test public void bikeAndTreadCapturesAndTargets() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        PrintStream old = System.out;
+        try (PrintStream capture = new PrintStream(bytes)) {
+            System.setOut(capture);
+            Main.run(new String[]{"replay", "../examples/bike.bin", "bike"});
+            Main.run(new String[]{"replay", "../examples/tread.bin", "tread"});
+            Main.run(new String[]{"encode", "incline", "3.5"});
+            Main.run(new String[]{"encode", "speed", "6.5"});
+            Main.run(new String[]{"encode", "stop-belt"});
+        } finally {
+            System.setOut(old);
+        }
+        String report = bytes.toString();
+        assertEquals(11, report.lines().count());
+        assertTrue(report.contains("219.50 W  resistance 44  ADC 675"));
+        assertTrue(report.contains("6.5 mph  3.0% grade  targets 7.0 mph / 3.5%"));
+        assertTrue(report.contains("F4 16 0A F7 40 00 00 00 02 00 00 00 23"));
+        assertTrue(report.contains("F4 15 09 F7 40 00 00 00 02 00 00 00 41"));
+        assertTrue(report.contains("F4 15 09 F7 40 00 00 00 02 00 00 00 00"));
+    }
+
+    @Test public void rejectsWrongFamilyAndOffStepTargets() {
+        assertEquals(SerialPortTransport.Family.BIKE, SerialPortTransport.model(0x0403, 0x6015));
+        assertEquals(SerialPortTransport.Family.TREAD, SerialPortTransport.model(0x317e, 0xa004));
+        assertEquals(SerialPortTransport.Family.PLUS, SerialPortTransport.model(0x317e, 0xa005));
+        assertNull(SerialPortTransport.model(0x317e, 0xa008));
+        assertThrows(IOException.class, () -> Main.run(new String[]{"replay", "../examples/bike.bin", "tread"}));
+        assertThrows(IllegalArgumentException.class, () -> Main.run(new String[]{"send", "auto", "incline", "0.6"}));
+        assertThrows(IllegalArgumentException.class, () -> Main.run(new String[]{"send", "auto", "speed", "2.91"}));
+        assertThrows(IllegalArgumentException.class, () -> Main.run(new String[]{"send", "auto", "stop-belt", "1"}));
+    }
 }
