@@ -8,15 +8,18 @@ import android.os.SystemClock;
 public final class AfferFree {
     private AfferFree() {}
 
+    /** Require the USB-only service. Older versions do not advertise this action. */
+    public static final String ACTION_USB = "org.afferfree.client.USB";
+
     public static Intent intent() {
-        return new Intent("org.afferfree.client.IAfferFree").setPackage("org.afferfree");
+        return new Intent(ACTION_USB).setPackage("org.afferfree");
     }
 
     public static final long MAX_AGE_MS = 500L;
     public static final String MACHINE = "machine"; // String
     public static final String BIKE = "bike", BIKE_PLUS = "bike_plus", TREAD = "tread";
     public static final String SOURCE = "source"; // String
-    public static final String TABLET = "tablet", USB = "usb";
+    public static final String USB = "usb";
     public static final String RECEIVED_MS = "receivedElapsedRealtimeMs"; // long
     public static final String SEQUENCE = "sequence"; // long, increasing for this service lifetime
     public static final String RPM = "rpm"; // int, crank

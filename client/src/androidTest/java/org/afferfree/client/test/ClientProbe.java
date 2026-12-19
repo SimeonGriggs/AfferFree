@@ -47,13 +47,20 @@ public final class ClientProbe extends Service implements ServiceConnection {
     @Override public void onServiceConnected(ComponentName name, IBinder remote) {
         try {
             IAfferFree live = IAfferFree.Stub.asInterface(remote);
-            if (!IAfferFree.DESCRIPTOR.equals(remote.getInterfaceDescriptor())
+            if (!"org.afferfree".equals(name.getPackageName())
+                    || !IAfferFree.DESCRIPTOR.equals(remote.getInterfaceDescriptor())
                     || remote.queryLocalInterface(IAfferFree.DESCRIPTOR) != null) {
                 send(-1, null);
                 return;
             }
-            // No commands are sent to the real, hardware-backed Binder.
-            send(1, live.getLatest());
+            // Binding succeeds even without hardware. The device should report USB offline.
+            if (live.getLatest() != null) {
+                send(-1, null);
+                return;
+            }
+            Bundle result = new Bundle();
+            result.putString("connectionError", live.getConnectionError());
+            send(1, result);
         } catch (RemoteException | RuntimeException e) {
             send(-1, null);
         }

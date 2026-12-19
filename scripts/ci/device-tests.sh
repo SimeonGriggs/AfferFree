@@ -11,4 +11,5 @@ adb install -r -t client/build/outputs/apk/androidTest/debug/client-debug-androi
 report=$(adb shell am instrument -w -e ipc true org.afferfree.test/androidx.test.runner.AndroidJUnitRunner)
 printf '%s\n' "$report"
 grep -q 'org.afferfree.ClientIpcTest:\.' <<<"$report"
+grep -q 'org.afferfree.DirectUsbTest:\.\.' <<<"$report"
 grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$report"

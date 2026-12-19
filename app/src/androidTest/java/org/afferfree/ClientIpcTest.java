@@ -84,7 +84,8 @@ public class ClientIpcTest implements ServiceConnection, BikeBinder.Controller, 
             Message discover = Message.obtain(null, 1);
             discover.replyTo = callback;
             caller.send(discover);
-            result(1);
+            Bundle offline = result(1);
+            assertTrue(offline.getString("connectionError", "").contains("USB"));
             Message subscribe = Message.obtain(null, 2);
             subscribe.getData().putBinder("simulated", simulated);
             subscribe.replyTo = callback;
@@ -92,8 +93,9 @@ public class ClientIpcTest implements ServiceConnection, BikeBinder.Controller, 
             assertTrue(result(2).isEmpty());
 
             active = Machine.BIKE;
-            simulated.original(Samples.original(), true, SystemClock.elapsedRealtime());
+            simulated.original(Samples.original(), SystemClock.elapsedRealtime());
             Bundle bike = result(3);
+            assertEquals(AfferFree.USB, bike.getString(AfferFree.SOURCE));
             assertEquals(AfferFree.BIKE, bike.getString(AfferFree.MACHINE));
             assertEquals(218.5, bike.getDouble(AfferFree.WATTS), 0);
             assertEquals(83, bike.getInt(AfferFree.RPM));
@@ -103,6 +105,7 @@ public class ClientIpcTest implements ServiceConnection, BikeBinder.Controller, 
             active = Machine.PLUS;
             simulated.plus(Samples.plus(), SystemClock.elapsedRealtime());
             Bundle plus = result(3);
+            assertEquals(AfferFree.USB, plus.getString(AfferFree.SOURCE));
             assertEquals(220.25, plus.getDouble(AfferFree.WATTS), 0);
             assertEquals(2301, plus.getInt(AfferFree.MOTOR_POSITION));
             assertEquals(Arrays.toString(Control.RESISTANCE.encode(42)), writes.remove());
@@ -111,8 +114,9 @@ public class ClientIpcTest implements ServiceConnection, BikeBinder.Controller, 
 
             active = Machine.TREAD;
             simulated.treadmill(Samples.treadmill(System.currentTimeMillis(), 1, 0), true,
-                    true, SystemClock.elapsedRealtime());
+                    SystemClock.elapsedRealtime());
             Bundle tread = result(3);
+            assertEquals(AfferFree.USB, tread.getString(AfferFree.SOURCE));
             assertEquals(AfferFree.TREAD, tread.getString(AfferFree.MACHINE));
             assertEquals(6.1, tread.getDouble(AfferFree.SPEED_MPH), 0);
             assertEquals(3.5, tread.getDouble(AfferFree.GRADE_PERCENT), 0);

@@ -4,9 +4,9 @@ The Android service and desktop CLI use the same parsers. All offsets below are 
 
 ## Source selection
 
-AfferFree checks the tablet's `peloton_platform` setting. On a `v1`, `prism`, `prism-l` or `prism-b` installation with the system sensor service, it registers for the corresponding Binder callbacks after unlock. It uses its own package name. There is no need to stop or replace the installed package or change serial device permissions. The original Bike tablet tested here restricted its internal serial port to the system account.
+AfferFree selects equipment from the physical USB devices Android makes available. It never looks for a vendor service or uses tablet settings to select a machine. Both metrics and commands use that one USB connection. If no supported device can be opened, the service stays offline and retries USB discovery.
 
-For independent operation, use a supported USB controller or dedicated serial adapter with a host that has permission to open it. AfferFree checks the controller identity before using the Bike+ or Tread protocol. It does not select a machine based on tablet model or the mere presence of a Binder action. A generic FTDI adapter is considered on Android only after a USB grant. Unplugging a controller discards its readings and its outstanding commands.
+Connect one supported controller or dedicated serial adapter. AfferFree checks the controller identity before using the Bike+ or Tread protocol. It considers a generic FTDI adapter only after Android grants access. Unplugging a controller discards its readings. No command is retried on a new connection.
 
 ## Original Bike
 
@@ -23,11 +23,11 @@ Requests contain a start byte, measurement ID, sum of the first two bytes modulo
 
 A complete round yields one reading. The live reader rejects a mismatched measurement, bad length, non-decimal digit, checksum failure, timeout or incomplete round. The capture reader also accepts a missing ADC field and the tablet's 12-byte zero-padded fields. Some controllers return an 11-byte combined `E1` reply with a six-byte binary payload and XOR checksum. AfferFree reports the sensor's own watt value on that path. Its low-cadence behavior has not been checked on hardware.
 
-An explicit calibration-table read requests indices 0 through 30 using `F7 INDEX SUM F6`. The direct path expects a four-digit `F1 F7` reply for each. It never writes the table. Tablet clients receive the active table from the system service. Calibration corrections or power estimates maintained by other apps can differ from direct sensor readings.
+An explicit calibration-table read requests indices 0 through 30 using `F7 INDEX SUM F6`. AfferFree expects a four-digit `F1 F7` reply for each. It never writes the table. Calibration corrections or power estimates maintained by other apps can differ from direct sensor readings.
 
 ### Hardware verification
 
-On an Android 11 original Bike tablet, the integration test received 48 callback frames at rest, read all 31 calibration points and independently decoded the embedded raw cadence, power, resistance and ADC fields. The four values matched the tablet in that check. The temporary apps were removed afterward. Moving tests, independent FTDI access and the direct calibration-table request still need hardware confirmation.
+The original Bike tablet we inspected ran Android 11 and restricted its internal serial port to the system account. An earlier test verified the decoder against readings provided by Affernet. That test did not exercise direct USB. The vendor connection has been removed. A dedicated FTDI adapter, calibration-table requests and readings under load still need physical verification.
 
 ## Tread
 
@@ -61,9 +61,9 @@ This implementation targets **Prism**, USB `317e:a004` at 115,200 baud. Tread+ (
 
 The speed operation is `F70915F4` and incline is `F70A16F4`. Both carry the target in byte 16 and a zero-padded data length of 64. An 84-byte reply must match the command and header. For checked replies, require a little-endian sum at 76 and final word at 80. A failed request invalidates the direct session. Control requests are never retried automatically.
 
-On a tablet, AfferFree forwards transactions 45 and 46 to the Tread service. It checks a recent sensor report, the safety key, lock events and controller state. Direct USB adjustments require a checked report with the advertised lock field. Firmware without it can still provide readings and accept a stop request. The software never changes the PIN, overrides the key, enables a locked belt or starts a stopped belt remotely.
+AfferFree translates Binder transactions 45 and 46 and the client library's speed and incline methods into direct USB requests. Adjustments require a fresh checked report with the advertised lock field, the safety key, a ready controller and a runner when person detection is enabled. Firmware without the lock field can still provide readings and accept a stop request. AfferFree never changes the PIN, overrides the key, enables a locked belt or starts a stopped belt remotely.
 
-On both transports, a stop request blocks further positive speed requests on that connection until the Tread reports both actual and target speed at zero and then reports a local restart. A delayed tablet callback from before the stop cannot satisfy this check. A second stop request can always pass.
+A stop request blocks further positive speed requests on that connection until the Tread reports both actual and target speed at zero and then reports a local restart. A second stop request can always pass.
 
 Speed and grade requests use the [published Tread ranges and increments](https://www.onepeloton.com/en-GB/tread/specs), bounded by the reported maxima. See [Peloton's Tread Lock description](https://support.onepeloton.com/s/article/360060884531-Tread-Lock?language=en_US). Use the physical controls for emergency stopping. A Binder or USB acknowledgement cannot confirm a physical stop.
 

@@ -40,6 +40,7 @@ fi
     --ks-pass env:AFFERFREE_STORE_PASSWORD --key-pass env:AFFERFREE_KEY_PASSWORD \
     --v4-signing-enabled false --out "$out/$apk" app/build/outputs/apk/release/app-release-unsigned.apk
 "$signer" verify --verbose --print-certs "$out/$apk"
+bash scripts/ci/verify-usb.sh "$out/$apk"
 cp client/build/outputs/aar/client-release.aar "$out/$base-client.aar"
 cp cli/build/distributions/afferfree.zip "$out/$base-cli.zip"
 cp build/distributions/AfferFree-source.zip "$out/$base-source.zip"

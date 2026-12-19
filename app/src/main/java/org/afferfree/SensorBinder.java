@@ -10,10 +10,9 @@ import java.util.function.Consumer;
 
 /** Listener transactions shared by IV1Interface and ITreadInterface. */
 abstract class SensorBinder extends Binder {
-    static final String PACKAGE = "com.onepeloton.affernetservice";
     private final String api;
     private final int register, rate;
-    final Callbacks listeners;
+    private final Callbacks listeners;
     private long lastReport;
     private volatile int interval;
 
@@ -64,14 +63,6 @@ abstract class SensorBinder extends Binder {
     void error(long code) {
         lastReport = 0;
         listeners.broadcast(2, p -> p.writeLong(code));
-    }
-
-    void calibration(int percent, boolean done, long error) {
-        listeners.broadcast(3, p -> {
-            p.writeInt(percent);
-            p.writeInt(done ? 1 : 0);
-            p.writeLong(error);
-        });
     }
 
     void close() { listeners.close(); }

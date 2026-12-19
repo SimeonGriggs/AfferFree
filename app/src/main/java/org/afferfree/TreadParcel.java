@@ -6,10 +6,10 @@ import org.afferfree.protocol.TreadStatus;
 
 /** TreadData in wire order. Fields 1..40 are also ITreadInterface getter numbers. */
 final class TreadParcel {
-    static final int TIME = 1, STATE = 6, MAX_SPEED = 14, MAX_INCLINE = 15, SPEED = 17,
+    static final int STATE = 6, MAX_SPEED = 14, MAX_INCLINE = 15, SPEED = 17,
             INCLINE = 18, TARGET_SPEED = 19, TARGET_INCLINE = 20, PERSON = 21,
-            DETECTION = 22, SC_STATE = 28, KEY = 31, RPM = 44, LOCK = 65, CONTROLS = 67;
-    private static final int LEGACY_FIELDS = 68, FIELDS = 74;
+            SC_STATE = 28, KEY = 31, RPM = 44, LOCK = 65, CONTROLS = 67;
+    private static final int FIELDS = 74;
     private final Object[] fields = new Object[FIELDS + 1];
 
     private TreadParcel() {}
@@ -36,31 +36,7 @@ final class TreadParcel {
         return result;
     }
 
-    static TreadParcel read(Parcel in) {
-        if (in.readInt() != 1) throw new IllegalArgumentException("No TreadData");
-        TreadParcel result = new TreadParcel();
-        for (int i = 1; i <= FIELDS; i++) {
-            if (i == LEGACY_FIELDS + 1 && in.dataAvail() == 0) {
-                // 2.4.444 ends at lastInteractiveMs.
-                for (int j = i; j <= FIELDS; j++) result.fields[j] = 0;
-                result.fields[73] = "";
-                result.fields[74] = -1;
-                break;
-            }
-            if (in.dataAvail() < 4) throw new IllegalArgumentException("Truncated TreadData");
-            result.fields[i] = switch (i) {
-                case 1, 11, 23, 24, 30 -> in.readLong();
-                case 2, 3, 4, 5, 8, 10, 25, 26, 27, 45, 46, 53, 54, 73 -> in.readString();
-                case 7, 29 -> in.createIntArray();
-                case 41 -> in.createByteArray();
-                default -> in.readInt();
-            };
-        }
-        return result;
-    }
-
     int value(int field) { return (int) fields[field]; }
-    long time() { return (long) fields[TIME]; }
     String firmware() { return (String) fields[3]; }
 
     void writeField(Parcel out, int i) {

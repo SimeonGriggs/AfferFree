@@ -5,8 +5,8 @@ import android.os.Parcel;
 import org.afferfree.protocol.Prism;
 
 final class TreadBinder extends SensorBinder {
-    static final String API = PACKAGE + ".ITreadInterface";
-    static final String CALLBACK = PACKAGE + ".ITreadCallback";
+    static final String API = "com.onepeloton.affernetservice.ITreadInterface";
+    private static final String CALLBACK = "com.onepeloton.affernetservice.ITreadCallback";
 
     interface Controller {
         TreadParcel tread();
@@ -60,19 +60,5 @@ final class TreadBinder extends SensorBinder {
             default -> s.writeField(out, code);
         }
         return true;
-    }
-
-    void lock(int locked, int reason) {
-        listeners.broadcast(8, p -> {
-            p.writeInt(locked);
-            p.writeInt(reason);
-        });
-    }
-
-    void controlEvent(byte event, long value) {
-        listeners.broadcast(9, p -> {
-            p.writeByte(event);
-            p.writeLong(value);
-        });
     }
 }

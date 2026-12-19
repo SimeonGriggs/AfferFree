@@ -122,7 +122,9 @@ jobs:
           if [[ "$CHANNEL" == prerelease ]]; then flags+=(--prerelease); fi
           docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$TAG"
           {
-            echo 'Android service and client library for Bike, Bike+ and Tread. Hardware support is experimental.'
+            echo 'AfferFree reads Bike, Bike+ and Tread controllers directly over USB. Hardware support is experimental.'
+            echo
+            echo 'Use the matching service and client library. Version 0.2.0 could use Affernet. The USB-only client rejects that version. The original Bike requires a dedicated FTDI USB serial adapter.'
             echo
             echo "Install the APK and open it once to enable boot startup. Use the [client AAR]($docs/docs/CLIENT.md) in other Android apps to subscribe to live metrics and issue supported motor commands."
             echo

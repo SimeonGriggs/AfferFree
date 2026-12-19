@@ -31,6 +31,12 @@ final class ServiceApi extends IAfferFree.Stub {
         return isFresh(sample) ? new Bundle(sample) : null;
     }
 
+    @Override public String getConnectionError() {
+        Bundle sample = last;
+        if (isFresh(sample)) return null;
+        return sample == null ? bike.message() : "USB readings timed out";
+    }
+
     @Override public void subscribe(IMetricsListener listener) {
         if (listener == null) throw new IllegalArgumentException("Missing listener");
         listeners.register(listener);
@@ -40,17 +46,17 @@ final class ServiceApi extends IAfferFree.Stub {
         if (listener != null) listeners.unregister(listener);
     }
 
-    private Bundle sample(String machine, boolean tablet, long received) {
+    private Bundle sample(String machine, long received) {
         Bundle b = new Bundle();
         b.putString(MACHINE, machine);
-        b.putString(SOURCE, tablet ? TABLET : USB);
+        b.putString(SOURCE, USB);
         b.putLong(RECEIVED_MS, received);
         b.putLong(SEQUENCE, ++sequence);
         return b;
     }
 
-    void original(V1Status s, boolean tablet, long received) {
-        Bundle b = sample(BIKE, tablet, received);
+    void original(V1Status s, long received) {
+        Bundle b = sample(BIKE, received);
         b.putInt(RPM, s.rpm);
         b.putDouble(WATTS, s.watts());
         b.putInt(RESISTANCE, s.resistance);
@@ -59,7 +65,7 @@ final class ServiceApi extends IAfferFree.Stub {
     }
 
     void plus(BikeStatus s, long received) {
-        Bundle b = sample(BIKE_PLUS, false, received);
+        Bundle b = sample(BIKE_PLUS, received);
         b.putInt(RPM, s.rpm);
         b.putDouble(WATTS, s.watts());
         b.putInt(RESISTANCE, s.resistance);
@@ -69,8 +75,8 @@ final class ServiceApi extends IAfferFree.Stub {
         publish(b);
     }
 
-    void treadmill(TreadParcel s, boolean tablet, boolean lockKnown, long received) {
-        Bundle b = sample(TREAD, tablet, received);
+    void treadmill(TreadParcel s, boolean lockKnown, long received) {
+        Bundle b = sample(TREAD, received);
         b.putDouble(SPEED_MPH, s.value(TreadParcel.SPEED) / 10.0);
         b.putDouble(GRADE_PERCENT, s.value(TreadParcel.INCLINE) / 10.0);
         b.putDouble(TARGET_SPEED_MPH, s.value(TreadParcel.TARGET_SPEED) / 10.0);

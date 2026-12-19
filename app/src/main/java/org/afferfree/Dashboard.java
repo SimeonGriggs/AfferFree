@@ -79,7 +79,6 @@ public final class Dashboard extends Activity implements ServiceConnection {
     private final ExecutorService writes = Executors.newSingleThreadExecutor();
     private BikeService bike;
     private Machine displayed;
-    private boolean tablet;
     private boolean bound, sending;
     private Action selected;
     private Button command, send;
@@ -191,12 +190,11 @@ public final class Dashboard extends Activity implements ServiceConnection {
         }
     };
 
-    private void configure(Machine machine, boolean viaTablet) {
-        if (displayed == machine && tablet == viaTablet) return;
+    private void configure(Machine machine) {
+        if (displayed == machine) return;
         displayed = machine;
-        tablet = viaTablet;
         boolean tread = machine == Machine.TREAD;
-        boolean controls = machine == Machine.PLUS || tread && tablet;
+        boolean controls = machine == Machine.PLUS || tread;
         if (controls && (selected.tread != null) != tread) select(tread ? Action.GRADE : Action.RESISTANCE);
         readings.setVisibility(machine == Machine.NONE ? View.GONE : View.VISIBLE);
         metricsTitle.setVisibility(readings.getVisibility());
@@ -206,8 +204,8 @@ public final class Dashboard extends Activity implements ServiceConnection {
         controller.setText(switch (machine) {
             case NONE -> R.string.equipment;
             case PLUS -> R.string.usb_id;
-            case BIKE -> tablet ? R.string.bike_id : R.string.bike_usb;
-            case TREAD -> tablet ? R.string.tread_id : R.string.tread_usb;
+            case BIKE -> R.string.bike_usb;
+            case TREAD -> R.string.tread_usb;
         });
         actionTitle.setText(switch (machine) {
             case NONE -> R.string.connection_title;
@@ -217,8 +215,7 @@ public final class Dashboard extends Activity implements ServiceConnection {
         });
         actions.setVisibility(controls ? View.VISIBLE : View.GONE);
         actionHint.setVisibility(controls ? View.GONE : View.VISIBLE);
-        actionHint.setText(tread ? R.string.usb_tread_hint
-                : machine == Machine.BIKE ? R.string.manual_hint : R.string.waiting_hint);
+        actionHint.setText(machine == Machine.BIKE ? R.string.manual_hint : R.string.waiting_hint);
     }
 
     private static String decimal(int tenths) {
@@ -231,23 +228,23 @@ public final class Dashboard extends Activity implements ServiceConnection {
 
     private void render() {
         Machine machine = bike == null ? Machine.NONE : bike.machine();
-        render(machine, bike != null && bike.viaTablet(),
+        render(machine,
                 bike == null ? getString(R.string.waiting) : bike.message(),
                 machine == Machine.PLUS ? bike.snapshot() : null,
                 machine == Machine.BIKE ? bike.bike() : null,
                 machine == Machine.TREAD ? bike.tread() : null);
     }
 
-    void render(Machine machine, boolean viaTablet, String message, BikeStatus s, V1Status v, TreadParcel t) {
-        configure(machine, viaTablet);
+    private void render(Machine machine, String message, BikeStatus s, V1Status v, TreadParcel t) {
+        configure(machine);
         boolean live = s != null || t != null || v != null;
-        send.setEnabled(!sending && (s != null || t != null && tablet));
+        send.setEnabled(!sending && (s != null || t != null));
         send.setAlpha(send.isEnabled() ? 1f : 0.45f);
         state.setText(message);
         state.setTextColor(live ? 0xffc2f861 : 0xffffd08c);
         hint.setText(!live ? getString(R.string.connection)
                 : s != null ? getString(R.string.online, s.firmware, s.formatV2 ? "V2" : "Legacy")
-                : getString(tablet ? R.string.tablet : R.string.direct_usb));
+                : getString(R.string.direct_usb));
         if (t != null) {
             watts.setText(decimal(t.value(TreadParcel.SPEED)));
             rpm.setText(decimal(t.value(TreadParcel.INCLINE)));
@@ -256,7 +253,7 @@ public final class Dashboard extends Activity implements ServiceConnection {
                 case 1 -> getString(R.string.key_in);
                 default -> "—";
             });
-            String lock = getString(!tablet && (bike == null || !bike.supports(Prism.SLEEP_LOCK)) ? R.string.lock_unknown
+            String lock = getString(bike == null || !bike.supports(Prism.SLEEP_LOCK) ? R.string.lock_unknown
                     : t.value(TreadParcel.LOCK) == 0 ? R.string.unlocked : R.string.locked);
             details.setText(getString(R.string.tread_details, decimal(t.value(TreadParcel.TARGET_SPEED)),
                     decimal(t.value(TreadParcel.TARGET_INCLINE)), lock, t.value(TreadParcel.RPM),

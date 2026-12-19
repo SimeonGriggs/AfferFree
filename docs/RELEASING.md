@@ -8,11 +8,11 @@
 2. In GitHub Actions, open **Build and release**, choose **Run workflow** on main, then select `prerelease` or `release`. The default `build` only verifies the commit and stores the artifacts.
 3. After tests pass, the publishing job tags the exact tested commit, checks the tag target and creates a release with the verified files. It does not overwrite an existing tag or release. If a tag already exists, use the run for the tag itself.
 
-Alternatively, push a tag matching the project version. For version 0.2.0 the commands are
+Alternatively, push a tag matching the project version. For version 0.2.1 the commands are
 
 ```sh
-git tag -a v0.2.0 -m "AfferFree 0.2.0"
-git push origin refs/tags/v0.2.0
+git tag -a v0.2.1 -m "AfferFree 0.2.1"
+git push origin refs/tags/v0.2.1
 ```
 
 Tag pushes for 0.x produce prereleases. Tag pushes from 1.0.0 onward produce standard releases. Manual selection overrides that convention. The workflow uses the provided GitHub token and grants write access only to the publish job. It tags and publishes in the same run because [events created by the GitHub token generally do not trigger another workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). The publisher uses [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create) with tag verification.
@@ -32,7 +32,7 @@ Only release builds request signing secrets. Partial signing configuration fails
 
 ## Verification and downloads
 
-The build runs the protocol and CLI tests, checks Android lint, builds debug and release packages, and runs Binder tests on an Android emulator. Hosted builds use the [Google Cloud Maven Central mirror](https://storage-download.googleapis.com/maven-central/index.html) to reduce rate limiting on shared runners. A client APK with its own UID binds to the service. Its motor requests use test doubles. The physical Bike check requires a separate explicit instrumentation argument and is excluded from CI.
+The build runs the protocol and CLI tests, checks Android lint, builds debug and release packages, and runs Binder tests on an Android emulator. Hosted builds use the [Google Cloud Maven Central mirror](https://storage-download.googleapis.com/maven-central/index.html) to reduce rate limiting on shared runners. A client APK with its own UID binds to the service. Its motor requests use test doubles. The emulator checks that missing USB hardware returns a connection error. [The packaging check](../scripts/ci/verify-usb.sh) inspects the compiled manifest and DEX files for the USB binding action and rejects the former Affernet package lookup and bridge. The six incoming Binder interface and callback descriptors remain valid.
 
 | File | Purpose |
 | --- | --- |

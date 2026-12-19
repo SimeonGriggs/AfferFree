@@ -5,8 +5,8 @@ import android.os.Parcel;
 import java.util.function.Supplier;
 
 final class V1Binder extends SensorBinder {
-    static final String API = PACKAGE + ".IV1Interface";
-    static final String CALLBACK = PACKAGE + ".IV1Callback";
+    static final String API = "com.onepeloton.affernetservice.IV1Interface";
+    private static final String CALLBACK = "com.onepeloton.affernetservice.IV1Callback";
     private final Supplier<int[]> calibration;
 
     V1Binder(Supplier<int[]> calibration) {

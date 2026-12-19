@@ -1,25 +1,14 @@
 package org.afferfree;
 
-import java.util.Locale;
-
 import org.afferfree.protocol.Prism;
 import org.afferfree.protocol.Titan;
 
-/** Select by controller identity. Tablet model names span multiple machines. */
+/** Only a supported physical USB device can select a machine. */
 enum Machine {
     NONE("equipment"), BIKE("Bike"), PLUS("Bike+"), TREAD("Tread");
 
     final String label;
     Machine(String label) { this.label = label; }
-
-    static Machine installed(String platform) {
-        if (platform == null) return NONE;
-        return switch (platform.trim().toLowerCase(Locale.ROOT)) {
-            case "v1" -> BIKE;
-            case "prism", "prism-l", "prism-b" -> TREAD;
-            default -> NONE;
-        };
-    }
 
     static Machine usb(int vendor, int product) {
         if (vendor == Titan.VENDOR && product == Titan.PRODUCT) return PLUS;

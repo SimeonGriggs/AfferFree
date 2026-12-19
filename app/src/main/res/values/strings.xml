@@ -1,7 +1,7 @@
 <resources>
     <string name="title">AfferFree</string>
-    <string name="waiting">Waiting for equipment</string>
-    <string name="connection">AfferFree detects the Bike, Bike+ or Tread and reconnects in the background.</string>
+    <string name="waiting">No USB controller connected</string>
+    <string name="connection">AfferFree checks for a Bike, Bike+ or Tread USB controller in the background.</string>
     <string name="metrics">LIVE METRICS</string>
     <string name="power">Watts</string>
     <string name="rpm">RPM</string>
@@ -11,8 +11,7 @@
     <string name="connection_title">CONNECTION</string>
     <string name="manual_title">RESISTANCE</string>
     <string name="manual_hint">Turn the resistance knob on the Bike. The live reading follows the knob.</string>
-    <string name="waiting_hint">On a Bike or Tread tablet, unlock Android to read the installed sensor service. For USB, attach one controller and grant access when prompted.</string>
-    <string name="usb_tread_hint">Use the controls on the Tread. Connected services can request adjustments when the controller confirms its lock and safety-key status.</string>
+    <string name="waiting_hint">Attach one controller and grant USB access. For the original Bike, choose AfferFree for its dedicated USB serial adapter.</string>
     <string name="speed_range">0.1 mph steps up to 12.5 mph. Start the belt on the Tread first.</string>
     <string name="grade_range" formatted="false">0.5% steps up to 12.5% grade</string>
     <string name="number">%1$d</string>
@@ -27,11 +26,8 @@
     <string name="unlocked">Unlocked</string>
     <string name="bike_details">Sensor ADC  %1$s\nResistance  %2$d / 100\nFirmware  %3$s</string>
     <string name="tread_details">Speed target  %1$s mph     •     Grade target  %2$s%%\nTread Lock  %3$s     •     Motor  %4$d rpm\nBoard state  %5$d     •     Firmware  %6$s</string>
-    <string name="tablet">Tablet sensor service</string>
     <string name="direct_usb">Direct USB</string>
     <string name="equipment">Bike   ·   Bike+   ·   Tread</string>
-    <string name="bike_id">Original Bike   ·   V1</string>
-    <string name="tread_id">Tread   ·   Prism</string>
     <string name="tread_usb">Prism   ·   USB 317E / A004</string>
     <string name="bike_usb">Original Bike   ·   USB serial</string>
     <string name="controller">CONTROLLER</string>

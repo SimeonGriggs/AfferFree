@@ -2,6 +2,8 @@
 
 Use the `client` Android library from a service, activity or another process. The generated [IAfferFree](../client/src/main/aidl/org/afferfree/client/IAfferFree.aidl) contract carries both live readings and motor requests. The client runs on Android 8 or later without a vendor library or direct hardware access.
 
+**Use the APK and AAR from 0.2.1 or later.** The service reads equipment and sends commands only over USB. `AfferFree.intent()` sets the package to `org.afferfree` and requests the `org.afferfree.client.USB` action. A 0.2.0 service cannot satisfy that request. If `bindService` returns false, report that a USB-only AfferFree service is unavailable. Do not retry with another action or package.
+
 ## Add the library
 
 Build with `./gradlew :client:assembleRelease`, or download the client AAR. Copy it to `app/libs/afferfree-client.aar` in your project. In the consuming module's Gradle dependencies, add
@@ -54,7 +56,10 @@ class Equipment(
         remote = api
         worker.execute {
             try {
-                if (remote === api) api.subscribe(listener)
+                if (remote === api) {
+                    api.subscribe(listener)
+                    api.connectionError?.let { failure(IllegalStateException(it)) }
+                }
             } catch (e: RemoteException) { failure(e) }
         }
     }
@@ -85,6 +90,8 @@ class Equipment(
 }
 ```
 
+Binding confirms that the service is available. A controller can still be missing, busy or waiting for USB permission. `api.connectionError` in Kotlin or `api.getConnectionError()` in Java returns a displayable status when no current reading is available, or null when readings are fresh. Keep the subscription open to receive readings when USB becomes available.
+
 Subscription starts with the next sample. `api.latest` in Kotlin or `api.getLatest()` in Java returns a defensive snapshot, or null when offline. `onDisconnected()` reports sensor loss while the service stays bound. Android's `onServiceDisconnected` indicates loss of the service process. Recreate a binding after `onBindingDied`. Stop displaying a previously cached reading once `AfferFree.isFresh(sample)` is false, even if the client has not received a disconnect callback.
 
 ## Sample fields
@@ -94,7 +101,7 @@ Use constants from [AfferFree.java](../client/src/main/java/org/afferfree/client
 | Constants | Bundle type | Meaning |
 | --- | --- | --- |
 | `MACHINE` | String | `BIKE`, `BIKE_PLUS` or `TREAD` |
-| `SOURCE` | String | `TABLET` or `USB` |
+| `SOURCE` | String | Always `AfferFree.USB` (`"usb"`) |
 | `RECEIVED_MS` | long | Android elapsed realtime, in ms, for freshness on this device |
 | `SEQUENCE` | long | Increasing counter within the service lifetime |
 | `RPM`, `RESISTANCE` | int | Bike crank rpm and resistance 0–100 |
@@ -127,4 +134,4 @@ Use a fresh reading to choose the applicable command. Each example represents a 
 
 Wrong equipment, stale readings or unavailable controller state can throw `IllegalStateException`. Out-of-range values can throw `IllegalArgumentException`. Handle `RemoteException` for Binder failures. A successful call indicates the request was handed to the transport. Watch the next reading for the reported target and actual effect. Commands are never queued for a future connection. The original Bike's resistance is manual.
 
-The lower-level [Affernet interfaces](ANDROID.md) also expose model-specific settings and diagnostics.
+The lower-level [local Binder interfaces](ANDROID.md) also expose model-specific settings and diagnostics.
