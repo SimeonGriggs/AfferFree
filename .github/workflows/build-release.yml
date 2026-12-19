@@ -36,12 +36,13 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           tag="v$version"
           channel=build
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
             [[ "$GITHUB_REF_NAME" == "$tag" ]] || { echo "Expected tag $tag"; exit 1; }
             channel=release
             if [[ "$tag" == v0.* ]]; then channel=prerelease; fi
           elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUEST" != build ]]; then
             [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Publish from main"; exit 1; }
+            [[ "$REQUEST" == prerelease || "$REQUEST" == release ]] || exit 1
             channel="$REQUEST"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -119,7 +120,16 @@ jobs:
           [[ "$actual" == "$GITHUB_SHA" ]] || { echo 'Tag target changed'; exit 1; }
           flags=()
           if [[ "$CHANNEL" == prerelease ]]; then flags+=(--prerelease); fi
-          echo 'Android service and client library for Bike, Bike+ and Tread. Hardware support is experimental.' > ../notes.md
+          docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$TAG"
+          {
+            echo 'Android service and client library for Bike, Bike+ and Tread. Hardware support is experimental.'
+            echo
+            echo "Install the APK and open it once to enable boot startup. Use the [client AAR]($docs/docs/CLIENT.md) in other Android apps to subscribe to live metrics and issue supported motor commands."
+            echo
+            echo "Review [hardware verification]($docs/README.md) before use. The original Bike has manual resistance. Tread speed changes require a locally started belt. Any app declaring the service permission can send commands."
+            echo
+            echo "The CLI ZIP includes the desktop reader and sample data. [Verify the downloads]($docs/docs/RELEASING.md#verification-and-downloads) with SHA256SUMS.txt."
+          } > ../notes.md
           if compgen -G '*-test-key.apk' >/dev/null; then
             echo >> ../notes.md
             echo 'This APK uses a single-build test key. Updating from a different signature requires uninstalling the previous app first, which removes its app data.' >> ../notes.md
