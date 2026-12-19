@@ -32,7 +32,7 @@ Only release builds request signing secrets. Partial signing configuration fails
 
 ## Verification and downloads
 
-The build runs the protocol and CLI tests, checks Android lint, builds debug and release packages, and runs Binder tests on an Android emulator. A client APK with its own UID binds to the service. Its motor requests use test doubles. The physical Bike check requires a separate explicit instrumentation argument and is excluded from CI.
+The build runs the protocol and CLI tests, checks Android lint, builds debug and release packages, and runs Binder tests on an Android emulator. Hosted builds use the [Google Cloud Maven Central mirror](https://storage-download.googleapis.com/maven-central/index.html) to reduce rate limiting on shared runners. A client APK with its own UID binds to the service. Its motor requests use test doubles. The physical Bike check requires a separate explicit instrumentation argument and is excluded from CI.
 
 | File | Purpose |
 | --- | --- |
