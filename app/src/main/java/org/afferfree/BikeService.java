@@ -39,6 +39,14 @@ import java.util.concurrent.TimeUnit;
 public final class BikeService extends Service implements BikeBinder.Controller, TreadBinder.Controller {
     private static final String CHANNEL = "bike";
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final UsbTrace trace = new UsbTrace();
+    private final Runnable reportUsb = new Runnable() {
+        @Override public void run() {
+            if (stopped) return;
+            trace.summary();
+            main.postDelayed(this, 1000);
+        }
+    };
     private boolean started, online;
     private final ScheduledExecutorService io = Executors.newSingleThreadScheduledExecutor();
     private final BikeBinder binder = new BikeBinder(this);
@@ -59,6 +67,7 @@ public final class BikeService extends Service implements BikeBinder.Controller,
     private volatile String message = "Looking for a USB controller";
     private volatile boolean stopped;
     private int requestedId = -1;
+    private int retryMs = 1000;
 
     static void start(Context context) {
         context.startForegroundService(new Intent(context, BikeService.class));
@@ -69,6 +78,10 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         manager = getSystemService(UsbManager.class);
         getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel(CHANNEL, "Equipment connection", NotificationManager.IMPORTANCE_LOW));
+        if (BuildConfig.DEBUG) {
+            trace.event("service=" + BuildConfig.VERSION_NAME);
+            main.postDelayed(reportUsb, 1000);
+        }
         io.execute(this::tick);
     }
 
@@ -118,7 +131,8 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         if (stopped) return;
         int delay = 1000;
         try {
-            if (session == null && serialBike == null && serialTread == null) open();
+            if (session == null && serialBike == null && serialTread == null && !open()) return;
+            trace.stage("poll");
             if (session != null) {
                 BikeStatus status = session.poll();
                 if (stopped) return;
@@ -146,6 +160,12 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 delay = Prism.INTERVAL_MS;
             }
         } catch (IOException | RuntimeException e) {
+            // Repeated force claims can keep detaching the kernel driver on a busy controller.
+            if (machine == Machine.PLUS) {
+                delay = retryMs;
+                retryMs = Math.min(8000, retryMs * 2);
+            }
+            trace.failure(e, delay);
             message = e.getMessage() == null ? "USB connection lost" : e.getMessage();
             disconnect();
         } finally {
@@ -153,16 +173,21 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         }
     }
 
-    private void open() throws IOException {
+    private boolean open() throws IOException {
+        trace.stage("discovery");
         UsbDevice device = manager == null ? null : UsbPort.find(manager);
         if (device == null) {
+            trace.stage("no-device");
+            retryMs = 1000;
             machine = Machine.NONE;
             requestedId = -1;
             message = getString(R.string.waiting);
-            return;
+            return false;
         }
         machine = Machine.usb(device.getVendorId(), device.getProductId());
         if (!manager.hasPermission(device)) {
+            trace.stage("permission-required");
+            retryMs = 1000;
             message = machine.label + " USB permission required";
             if (requestedId != device.getDeviceId() && getSystemService(UserManager.class).isUserUnlocked()) {
                 requestedId = device.getDeviceId();
@@ -170,26 +195,35 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 manager.requestPermission(device, PendingIntent.getBroadcast(this, 0, result,
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             }
-            return;
+            return false;
         }
         requestedId = -1;
         message = "Connecting to " + machine.label + " over USB";
+        UsbPort port = UsbPort.open(manager, device, trace);
         switch (machine) {
-            case BIKE -> serialBike = new V1Session(new UsbPort(manager, device));
+            case BIKE -> serialBike = new V1Session(port);
             case TREAD -> {
-                serialTread = new TreadSession(new UsbPort(manager, device));
+                serialTread = new TreadSession(port);
+                trace.stage("identify");
                 prism = serialTread.connect();
+                trace.event("platform accepted");
             }
             case PLUS -> {
-                session = new BikeSession(new UsbPort(manager, device));
+                session = new BikeSession(port);
+                trace.stage("identify");
                 platform = session.connect();
+                trace.event("platform accepted");
+                trace.stage("sync-time");
                 session.send(Control.SYNC_TIME, null);
             }
             default -> throw new IOException("Unsupported equipment");
         }
+        return true;
     }
 
     private void connected() {
+        retryMs = 1000;
+        trace.sample();
         boolean first = received < 0;
         received = SystemClock.elapsedRealtime();
         if (first) {
@@ -242,6 +276,7 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         if (active == null || snapshot() == null) throw new IllegalStateException("Bike+ offline");
         io.execute(() -> {
             if (stopped || active != session) return;
+            trace.stage("diagnostics");
             try {
                 switch (code) {
                     case 42 -> binder.diagnosticData(5, active.diagnostics());
@@ -249,6 +284,7 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                     case 49 -> binder.diagnosticData(7, Diagnostics.logPayload(active.query(Diagnostics.LOG)));
                 }
             } catch (IOException | IllegalArgumentException e) {
+                trace.failure(e, Titan.INTERVAL_MS);
                 message = e.getMessage();
                 disconnect();
             }
@@ -301,6 +337,7 @@ public final class BikeService extends Service implements BikeBinder.Controller,
 
     @Override public void onDestroy() {
         stopped = true;
+        main.removeCallbacks(reportUsb);
         io.execute(() -> {
             disconnect();
             binder.close();

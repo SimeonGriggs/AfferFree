@@ -26,3 +26,15 @@ if [[ -n "$unexpected" ]]; then
     exit 1
 fi
 echo 'USB-only binding and service references verified'
+
+# The public release must never contain the debug log sink, even if its UI is closed.
+actual=release
+if unzip -p "$apk" 'classes*.dex' | grep -aF 'AfferFreeUsb' >/dev/null; then
+    actual=debug
+fi
+expected=${2:-release}
+if [[ $actual != "$expected" ]]; then
+    echo "USB logging mismatch, expected $expected but found $actual" >&2
+    exit 1
+fi
+echo "USB logging verified for $expected"

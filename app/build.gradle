@@ -6,6 +6,15 @@ android {
     namespace = 'org.afferfree'
     compileSdk = 36
 
+    buildFeatures {
+        buildConfig = true
+    }
+    buildTypes {
+        debug {
+            versionNameSuffix = '-usb-debug'
+        }
+    }
+
     defaultConfig {
         applicationId = 'org.afferfree'
         minSdk = 26

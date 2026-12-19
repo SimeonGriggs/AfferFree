@@ -28,6 +28,8 @@ Launch once after installation so Android can deliver boot broadcasts. Closing t
 
 Attach one supported USB controller and grant access when prompted. For the original Bike, connect a dedicated FTDI adapter to the sensor and choose AfferFree from Android's USB chooser. Access may need to be granted again after unplugging.
 
+**Bike+ opens and closes without readings?** Use the separate [USB debug build and capture guide](docs/BIKE_PLUS_USB.md). It records interface claims, CDC setup, initial transfers and per-second byte and sample counts. Give AfferFree exclusive access to the controller during the test. A second reader can lose its connection when Android claims the USB interfaces.
+
 ## Connect another Android service
 
 The [client library](client) provides one binding for all three machines. Copy `client/build/outputs/aar/client-release.aar` into your app's `libs` folder and add `implementation(files("libs/client-release.aar"))` to the app dependencies. The AAR declares the normal install-time permission `org.afferfree.permission.BIKE` and package visibility.

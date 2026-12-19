@@ -2,6 +2,8 @@
 
 [Build and release](https://github.com/doudar/AfferFree/actions/workflows/build-release.yml) runs on pull requests, pushes to main, version tags and manual dispatches. A normal branch push builds and tests the project without creating a release.
 
+For a [Bike+ USB trace](BIKE_PLUS_USB.md), download the separate `AfferFree-vVERSION-usb-debug` Actions artifact. It contains the debug APK tested on the emulator, capture instructions and checksums. The artifact expires after 14 days and stays separate from release assets and signing keys. CI checks for the USB log tag in debug builds and rejects it in release builds.
+
 ## Publish a version
 
 1. Update `afferfreeVersion` and increase `afferfreeVersionCode` in [gradle.properties](../gradle.properties). Use a numeric `major.minor.patch` version. Merge the change to main.

@@ -12,4 +12,5 @@ report=$(adb shell am instrument -w -e ipc true org.afferfree.test/androidx.test
 printf '%s\n' "$report"
 grep -q 'org.afferfree.ClientIpcTest:\.' <<<"$report"
 grep -q 'org.afferfree.DirectUsbTest:\.\.' <<<"$report"
+grep -q 'org.afferfree.UsbPortTest:\.' <<<"$report"
 grep -Eq '^OK \([1-9][0-9]* tests?\)' <<<"$report"

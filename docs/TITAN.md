@@ -4,9 +4,11 @@ These are interoperability notes from the supplied 2.4.444 and 2.4.490 Android p
 
 ## Transport and startup
 
-The newer package maps USB vendor 12670 and product 40965 to Titan application mode, or `317e:a005`. Its native serial configuration points at `/dev/ttyACM`, starting at index 0 with two candidates. The baud selector maps to 115200. The stock path opens the serial device around a transaction. AfferFree keeps the port open. The Android implementation expects CDC ACM control and data interfaces, sets 115200 8N1 and DTR/RTS, then uses bulk OUT and IN. The exact interfaces, line signals and permission behavior still need confirmation on hardware.
+The newer package maps USB vendor 12670 and product 40965 to Titan application mode, or `317e:a005`. Its native serial configuration points at `/dev/ttyACM`, starting at index 0 with two candidates. The baud selector maps to 115200. The stock path opens the serial device around a transaction. AfferFree keeps the port open. The Android implementation force-claims the CDC ACM control and data interfaces, sets 115200 8N1 and DTR/RTS, then uses bulk OUT and IN.
 
-1. Write `F5 00 26 F6`. Expect a 256-byte platform reply. The updated app detector tries up to three times. AfferFree reconnects after a failed attempt.
+A tester reported control interface 0 (interrupt IN `82`) and data interface 1 (bulk OUT `01`, bulk IN `81`, 64-byte packets) on a Bike+ running v0.2.0. AfferFree discovers these by interface class, transfer type and direction. It reads one bulk packet at a time and skips empty CDC packets within the original reply deadline. A [debug trace](BIKE_PLUS_USB.md) is still needed to verify setup and telemetry on that hardware.
+
+1. Write `F5 00 26 F6`. Allow up to 500 ms for the initial 256-byte platform reply. The Android service reconnects after a failed attempt with a delay that increases from one to eight seconds. The first valid status resets the delay.
 2. Require `DE AD FE ED` at offset 0 and `DE AD BE EF` at 4. Reject the alternate platform marker `F1 FF F0 F3` at offset 50.
 3. Read a 16-byte identifier at 8, then big-endian firmware major/minor and bootloader major/minor shorts at 24, 26, 28 and 30. From firmware 5.5 onward, read 128 feature bits at 32. Bit 0 is the least significant bit of the first byte. Known bits are 0 log streaming, 1 power auto-follow, 2 crash logs, 3 immersive resistance, 4 status format V2, 5 homing V2 and 7 input size 64.
 4. The Android service sets the controller clock, as the reference startup does. The desktop monitor skips the clock write. Neither path sends motion commands during discovery.

@@ -18,11 +18,10 @@ public final class BikeStatus {
     public final String firmware;
 
     public BikeStatus(byte[] frame, boolean formatV2, boolean homingV2) {
-        if (frame.length != Titan.SIZE) throw new IllegalArgumentException("Expected 256 bytes");
+        if (frame.length != Titan.SIZE) throw new Titan.InvalidReply("status-length");
         data = ByteBuffer.wrap(frame.clone());
-        if (data.getInt(0) != HEADER || data.getInt(252) != TRAILER) {
-            throw new IllegalArgumentException("Bad status markers");
-        }
+        if (data.getInt(0) != HEADER) throw new Titan.InvalidReply("status-header");
+        if (data.getInt(252) != TRAILER) throw new Titan.InvalidReply("status-trailer");
         this.formatV2 = formatV2;
         this.homingV2 = homingV2;
         firmware = data.getShort(12) + "." + data.getShort(14);
