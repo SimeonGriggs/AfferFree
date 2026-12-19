@@ -21,6 +21,34 @@ implementation(files("libs/afferfree-client.aar"))
 
 The merged manifest requests `org.afferfree.permission.BIKE` and declares package visibility for `org.afferfree`. This normal permission gives every declaring app access to readings **and motor commands**. Install client apps you trust.
 
+## Optional Grupetto fallback
+
+Clients that can use [Grupetto](https://github.com/doudar/grupetto)'s active equipment session can opt into `GrupettoFallback`. Use a build of the client AAR containing this helper. The existing `AfferFree.intent()` and `usbIntent()` keep their standalone package and behavior.
+
+Add the following under the client app's `<manifest>` element. Merge the package entry into any existing `<queries>` block.
+
+```xml
+<uses-permission android:name="com.spop.poverlay.permission.AFFERFREE" />
+<queries>
+    <package android:name="com.spop.poverlay" />
+</queries>
+```
+
+Choose a provider before binding. In the service example below, replace the body of `bind()` with the following code.
+
+```kotlin
+if (bound) return true
+val intent = org.afferfree.client.GrupettoFallback.findEquipment(context) ?: return false
+bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
+return bound
+```
+
+Discovery prefers standalone equipment, then standalone USB for 0.2.1, then Grupetto. Use `findUsb(context)` to accept only direct USB data. Both lookups return null when no suitable service resolves. An installed standalone service retains priority even if its current reading is missing. If packages change, unbind and run discovery again, including after `onNullBinding` or `onBindingDied`. Clear cached measurements and avoid replaying commands.
+
+Check `name.packageName == GrupettoFallback.PACKAGE` in `onServiceConnected` to identify this provider. Grupetto can report an additional `SOURCE` value of `GrupettoFallback.NATIVE` for its native equipment stream. `AfferFree.isFresh` applies a 500 ms limit to it. Read optional fields only when present.
+
+Grupetto shares metrics and accepts only Bike+ `setResistance` requests. Apps that need that control must declare `com.spop.poverlay.permission.CONTROL_BIKE_RESISTANCE`, request it at runtime with `GrupettoFallback.RESISTANCE_PERMISSION`, and stay subscribed while controlling resistance. Handle permission denial, stale data and existing control sessions. Other commands throw `UnsupportedOperationException`.
+
 ## Bind from a service
 
 The example uses a single worker for Binder requests. Create the connection in your service's `onCreate`, call `bind` once and call `close` in `onDestroy`. The reading callback runs on Binder threads. Hand off slow work to your own processing queue.
@@ -123,7 +151,7 @@ Use constants from [AfferFree.java](../client/src/main/java/org/afferfree/client
 
 The SensorData reader collects four sequential measurements on the tested Bike, producing about two complete samples per second. `AfferFree.isFresh(sample)` checks the source and timestamp. The maximum age is 1,000 ms for SensorData and 500 ms for USB. Lost connections clear snapshots immediately.
 
-## Send motor commands
+## Send motor commands with standalone AfferFree
 
 Use a fresh reading to choose the applicable command. Each example represents a separate request from a user or workout controller. The dashboard does not need to be open.
 
