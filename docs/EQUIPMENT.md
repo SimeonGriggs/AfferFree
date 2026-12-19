@@ -63,6 +63,8 @@ The speed operation is `F70915F4` and incline is `F70A16F4`. Both carry the targ
 
 On a tablet, AfferFree forwards transactions 45 and 46 to the Tread service. It checks a recent sensor report, the safety key, lock events and controller state. Direct USB adjustments require a checked report with the advertised lock field. Firmware without it can still provide readings and accept a stop request. The software never changes the PIN, overrides the key, enables a locked belt or starts a stopped belt remotely.
 
+On both transports, a stop request blocks further positive speed requests on that connection until the Tread reports both actual and target speed at zero and then reports a local restart. A delayed tablet callback from before the stop cannot satisfy this check. A second stop request can always pass.
+
 Speed and grade requests use the [published Tread ranges and increments](https://www.onepeloton.com/en-GB/tread/specs), bounded by the reported maxima. See [Peloton's Tread Lock description](https://support.onepeloton.com/s/article/360060884531-Tread-Lock?language=en_US). Use the physical controls for emergency stopping. A Binder or USB acknowledgement cannot confirm a physical stop.
 
 The CLI accepts decimal mph and percent for `encode speed 6.5` and `encode incline 3.5`. The corresponding live forms are `send PORT speed 6.5`, `send PORT incline 3.5` and `send PORT stop-belt`. Replay checked 256-byte captures with `tread`, unverified 256-byte captures with `tread256`, and 206-byte captures with `tread206`. Capture files can contain device identifiers.

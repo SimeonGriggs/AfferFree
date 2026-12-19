@@ -123,7 +123,7 @@ Use a fresh reading to choose the applicable command. Each example represents a 
 | `equipment.command { it.setIncline(35) }` | Tread grade target **3.5%** |
 | `equipment.command { it.stopBelt() }` | Request zero belt speed |
 
-**Tread parameters are integer tenths.** Speed uses steps of 1 and incline steps of 5. Both top out at 125 or the controller's lower limit. AfferFree checks freshness, reported lock, key, controller state and person detection before adjustments. Start the belt on the machine. A stop request can pass without an unlocked reading. See [Tread transport requirements](EQUIPMENT.md#tread).
+**Tread parameters are integer tenths.** Speed uses steps of 1 and incline steps of 5. Both top out at 125 or the controller's lower limit. AfferFree checks freshness, reported lock, key, controller state and person detection before adjustments. Start the belt on the machine. A stop request can pass without an unlocked reading. After a stop, the service waits for zero actual and target speed followed by a local restart before accepting another positive speed. See [Tread transport requirements](EQUIPMENT.md#tread).
 
 Wrong equipment, stale readings or unavailable controller state can throw `IllegalStateException`. Out-of-range values can throw `IllegalArgumentException`. Handle `RemoteException` for Binder failures. A successful call indicates the request was handed to the transport. Watch the next reading for the reported target and actual effect. Commands are never queued for a future connection. The original Bike's resistance is manual.
 

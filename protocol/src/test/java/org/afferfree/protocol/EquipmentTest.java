@@ -226,6 +226,29 @@ public class EquipmentTest {
         }
     }
 
+    @Test public void stopRequiresStationaryReportThenLocalRestartBeforeNewSpeed() throws Exception {
+        byte[] slowing = tread(), stopped = tread();
+        slowing[94] = 0;
+        stopped[92] = stopped[94] = 0;
+        seal(slowing);
+        seal(stopped);
+        Port port = new Port(identity(30, 0x88), tread(), ack(0xf70915f4), tread(), slowing,
+                tread(), stopped, tread(), ack(0xf70915f4));
+        try (TreadSession session = new TreadSession(port)) {
+            session.connect();
+            session.poll();
+            session.adjust(Prism.Control.SPEED, 0);
+            for (int i = 0; i < 4; i++) {
+                session.poll();
+                assertThrows(IllegalStateException.class, () -> session.adjust(Prism.Control.SPEED, 60));
+                assertEquals(4 + i, port.writes.size());
+            }
+            session.poll();
+            session.adjust(Prism.Control.SPEED, 60);
+            assertEquals(9, port.writes.size());
+        }
+    }
+
     @Test public void aCorruptReplyNeverRetriesOrReplaysAMotorRequest() throws Exception {
         for (byte[] response : List.of(ack(0xf70a16f4), new byte[0], new byte[84])) {
             Port port = new Port(identity(30, 0x88), tread(), response, identity(30, 0x88), tread());

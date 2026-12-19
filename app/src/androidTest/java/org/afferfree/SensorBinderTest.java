@@ -167,6 +167,25 @@ public class SensorBinderTest {
         gate.check(Prism.Control.SPEED, 0, 232, 10016);
     }
 
+    @Test public void speedCannotUndoAStopEvenWithDelayedTabletCallbacks() {
+        TreadGate gate = new TreadGate();
+        gate.observe(legacy(10000, 1, 0), 200);
+        gate.check(Prism.Control.SPEED, 0, 210, 10010);
+        assertThrows(IllegalStateException.class, () -> gate.check(Prism.Control.SPEED, 60, 211, 10011));
+        // A delayed report from before the request cannot confirm a stop.
+        gate.observe(Samples.treadmill(10005, 1, 0, 0, 0), 212);
+        gate.observe(legacy(10013, 1, 0), 213);
+        assertThrows(IllegalStateException.class, () -> gate.check(Prism.Control.SPEED, 60, 214, 10014));
+        gate.observe(Samples.treadmill(10015, 1, 0, 20, 0), 215);
+        gate.observe(legacy(10016, 1, 0), 216);
+        assertThrows(IllegalStateException.class, () -> gate.check(Prism.Control.SPEED, 60, 217, 10017));
+        gate.check(Prism.Control.SPEED, 0, 218, 10018);
+        gate.observe(Samples.treadmill(10019, 1, 0, 0, 0), 219);
+        assertThrows(IllegalStateException.class, () -> gate.check(Prism.Control.SPEED, 60, 220, 10020));
+        gate.observe(legacy(10021, 1, 0), 221);
+        gate.check(Prism.Control.SPEED, 60, 222, 10022);
+    }
+
     static final class TreadController implements TreadBinder.Controller {
         TreadParcel sample;
         StockLink tablet;

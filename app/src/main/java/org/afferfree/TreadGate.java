@@ -7,6 +7,7 @@ final class TreadGate {
     private TreadParcel latest;
     private long received;
     private boolean lockedByEvent;
+    private boolean waitingForStop;
     private long lastPacketTime;
 
     synchronized void observe(TreadParcel sample, long elapsed) {
@@ -17,6 +18,9 @@ final class TreadGate {
         lastPacketTime = sample.time();
         received = elapsed;
         latest = sample;
+        if (sample.value(TreadParcel.SPEED) == 0 && sample.value(TreadParcel.TARGET_SPEED) == 0) {
+            waitingForStop = false;
+        }
     }
 
     synchronized void lock(int state) {
@@ -28,7 +32,16 @@ final class TreadGate {
 
     synchronized void check(Prism.Control command, int target, long elapsed, long wallTime) {
         command.validate(target);
-        if (command.isStop(target)) return;
+        if (command.isStop(target)) {
+            // One-way Binder calls can race callbacks queued before this request.
+            waitingForStop = true;
+            latest = null;
+            lastPacketTime = Math.max(lastPacketTime, wallTime);
+            return;
+        }
+        if (command == Prism.Control.SPEED && waitingForStop) {
+            throw new IllegalStateException("Waiting for the Tread to confirm a stop");
+        }
         TreadParcel s = latest;
         if (s == null || elapsed < received || elapsed - received > 500
                 || wallTime < s.time() || wallTime - s.time() > 500) {

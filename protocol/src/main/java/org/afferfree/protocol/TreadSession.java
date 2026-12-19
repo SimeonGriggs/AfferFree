@@ -11,6 +11,7 @@ public final class TreadSession implements AutoCloseable {
     private Prism platform;
     private TreadStatus last;
     private long received;
+    private boolean waitingForStop;
     private boolean closed;
 
     public TreadSession(Transport port) { this(port, System::nanoTime); }
@@ -39,6 +40,7 @@ public final class TreadSession implements AutoCloseable {
             byte[] reply = Exchange.request(port, Prism.poll(), platform.statusSize, Prism.TIMEOUT_MS, now);
             last = new TreadStatus(reply, platform.supports(Prism.VALID_FOOTERS));
             received = now.getAsLong();
+            if (last.speed == 0 && last.targetSpeed == 0) waitingForStop = false;
             return last;
         } catch (IOException | IllegalArgumentException e) {
             platform = null;
@@ -51,7 +53,13 @@ public final class TreadSession implements AutoCloseable {
     public synchronized void adjust(Prism.Control command, int tenths) throws IOException {
         if (platform == null || closed) throw new IOException("No identified Prism controller");
         command.validate(tenths);
-        if (!command.isStop(tenths)) {
+        if (command.isStop(tenths)) {
+            // A command acknowledgement can precede physical deceleration.
+            waitingForStop = true;
+        } else {
+            if (command == Prism.Control.SPEED && waitingForStop) {
+                throw new IllegalStateException("Waiting for the Tread to confirm a stop");
+            }
             if (last == null || now.getAsLong() - received > TimeUnit.MILLISECONDS.toNanos(500)) {
                 throw new IllegalStateException("Waiting for fresh Tread data");
             }
