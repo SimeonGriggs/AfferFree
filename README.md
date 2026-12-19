@@ -66,21 +66,3 @@ Before treating the hardware path as verified, record the Bike+ model, host buil
 ## License
 
 Original AfferFree code is under the [MIT License](LICENSE). The Gradle wrapper and desktop serial library have their own [third-party notices](docs/THIRD_PARTY.md). No vendor APK, extracted code or native vendor library is required to build or run AfferFree.
-
-## Reference builds
-
-Both APKs came from a standard Peloton Bike tablet (`PLTN_RB1VO_2`, Android 11, build `RO.250111.A`) on 2026-12-19. The package is `com.onepeloton.affernetservice`.
-
-| File in `apks/` | Source | Version code |
-| --- | --- | --- |
-| `Affernet-2.4.444-factory.apk` | Factory image under `/vendor/priv-app/AffernetServiceVendor/` | 2040444 |
-| `Affernet-2.4.490-updated.apk` | Active update under `/data/app/` | 2040490 |
-
-Both APK signatures verified with the same signing certificate. The SHA-256 checksums below identify the exact reference builds.
-
-```text
-62dd6c60b72dfd251bd25e7c113a310827ec6fa3cacc721d3967c6469981b3f8  Affernet-2.4.444-factory.apk
-4bbc926f581e6132ad3b92cec0718920a8c3f5ab3670295b013276165117690f  Affernet-2.4.490-updated.apk
-```
-
-Keep the APKs and extracted vendor files in the ignored `apks/` directory. Share independent implementations, protocol notes and synthetic captures.
