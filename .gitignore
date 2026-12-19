@@ -1,0 +1,10 @@
+# Local Peloton reference packages and extracted vendor files
+/apks/
+*.apk
+
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+/captures/

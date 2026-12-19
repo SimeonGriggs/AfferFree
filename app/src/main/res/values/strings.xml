@@ -1,0 +1,23 @@
+<resources>
+    <string name="title">AfferFree</string>
+    <string name="waiting">Waiting for Bike+ USB</string>
+    <string name="connection">Connect the Bike+ controller to this USB host. Keep other bike services disconnected.</string>
+    <string name="metrics">LIVE METRICS</string>
+    <string name="power">Watts</string>
+    <string name="rpm">RPM</string>
+    <string name="resistance">Resistance</string>
+    <string name="control">BIKE CONTROL</string>
+    <string name="controller">CONTROLLER</string>
+    <string name="send">Send</string>
+    <string name="value">Value</string>
+    <string name="select">Choose a command</string>
+    <string name="default_command">Resistance  ▾</string>
+    <string name="no_data">No status packet received</string>
+    <string name="usb_id">Titan   ·   USB 317E / A005</string>
+    <string name="command_format">%1$s  ▾</string>
+    <string name="range">Enter a value from %1$d to %2$d</string>
+    <string name="direct">Send once to the connected Bike+</string>
+    <string name="sent">Sent %1$s</string>
+    <string name="online">Firmware %1$s   ·   %2$s layout</string>
+    <string name="details">Resistance target  %1$d     •     Motor position  %2$d\nLoad cell  %3$d     •     Power target  %4$s\nState  %5$d     •     Error flags  0x%6$08X</string>
+</resources>

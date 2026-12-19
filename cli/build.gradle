@@ -1,0 +1,26 @@
+plugins {
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+application {
+    mainClass = 'org.afferfree.cli.Main'
+    applicationName = 'afferfree'
+}
+
+distributions.main.contents {
+    from rootProject.file('LICENSE')
+    from rootProject.file('README.md')
+    from(rootProject.file('docs')) { into 'docs' }
+    from(rootProject.file('examples')) { into 'examples' }
+}
+
+dependencies {
+    implementation project(':protocol')
+    implementation 'com.fazecast:jSerialComm:2.11.2'
+    testImplementation 'junit:junit:4.13.2'
+}

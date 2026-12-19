@@ -1,0 +1,27 @@
+// Gradle's directory scanner excludes .gitignore. Stage it under a neutral name.
+def ignoreRules = tasks.register('stageIgnoreRules') {
+    def rules = layout.projectDirectory.file('.gitignore')
+    def staged = layout.buildDirectory.file('source/ignore.txt')
+    inputs.file(rules)
+    outputs.file(staged)
+    doLast { staged.get().asFile.bytes = rules.asFile.bytes }
+}
+
+// An allowlist keeps reference packages, captures and local SDK settings out of shared archives.
+tasks.register('sourceZip', Zip) {
+    archiveFileName = 'AfferFree-source.zip'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    into('AfferFree') {
+        from('.') {
+            include 'README.md', 'LICENSE', 'build.gradle', 'settings.gradle'
+            include 'gradle.properties', 'gradlew.bat', 'gradle/wrapper/**', 'docs/**', 'examples/synthetic.bin'
+            ['app', 'cli', 'protocol'].each { module ->
+                include "${module}/build.gradle", "${module}/src/**"
+            }
+        }
+        from(ignoreRules) { rename 'ignore.txt', '.gitignore' }
+        from('gradlew') {
+            filePermissions { unix('rwxr-xr-x') }
+        }
+    }
+}
