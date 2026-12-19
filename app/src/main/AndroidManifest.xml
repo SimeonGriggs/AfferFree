@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <queries>
+        <package android:name="com.peloton.service.SensorData" />
+    </queries>
     <permission android:name="org.afferfree.permission.BIKE" android:protectionLevel="normal" />
     <application android:label="AfferFree" android:icon="@drawable/ic_bike"
         android:theme="@style/Theme.AfferFree" android:supportsRtl="true">
@@ -29,8 +32,9 @@
             android:foregroundServiceType="connectedDevice|specialUse"
             android:permission="org.afferfree.permission.BIKE">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keep sensor interfaces available while waiting for a Bike, Bike+ or Tread USB controller." />
+                android:value="Read original Bike sensors through SensorData and maintain access while waiting for equipment." />
             <intent-filter>
+                <action android:name="org.afferfree.client.EQUIPMENT" />
                 <action android:name="org.afferfree.client.USB" />
                 <!-- Existing consumers can still bind to the same local interfaces. -->
                 <action android:name="org.afferfree.client.IAfferFree" />

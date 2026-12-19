@@ -8,18 +8,27 @@ import android.os.SystemClock;
 public final class AfferFree {
     private AfferFree() {}
 
-    /** Require the USB-only service. Older versions do not advertise this action. */
+    /** Equipment clients can receive direct USB or original Bike SensorData readings. */
+    public static final String ACTION_EQUIPMENT = "org.afferfree.client.EQUIPMENT";
     public static final String ACTION_USB = "org.afferfree.client.USB";
 
     public static Intent intent() {
+        return new Intent(ACTION_EQUIPMENT).setPackage("org.afferfree");
+    }
+
+    /** Retain the direct USB-only contract advertised since 0.2.1. */
+    public static Intent usbIntent() {
         return new Intent(ACTION_USB).setPackage("org.afferfree");
     }
 
+    /** Direct USB snapshots expire after half a second. SensorData reads four fields in sequence. */
     public static final long MAX_AGE_MS = 500L;
+    public static final long SENSOR_DATA_MAX_AGE_MS = 1000L;
     public static final String MACHINE = "machine"; // String
     public static final String BIKE = "bike", BIKE_PLUS = "bike_plus", TREAD = "tread";
     public static final String SOURCE = "source"; // String
     public static final String USB = "usb";
+    public static final String SENSOR_DATA = "sensor_data";
     public static final String RECEIVED_MS = "receivedElapsedRealtimeMs"; // long
     public static final String SEQUENCE = "sequence"; // long, increasing for this service lifetime
     public static final String RPM = "rpm"; // int, crank
@@ -44,6 +53,7 @@ public final class AfferFree {
     public static boolean isFresh(Bundle sample) {
         if (sample == null || !sample.containsKey(RECEIVED_MS)) return false;
         long age = SystemClock.elapsedRealtime() - sample.getLong(RECEIVED_MS);
-        return age >= 0 && age <= MAX_AGE_MS;
+        long limit = SENSOR_DATA.equals(sample.getString(SOURCE)) ? SENSOR_DATA_MAX_AGE_MS : MAX_AGE_MS;
+        return age >= 0 && age <= limit;
     }
 }

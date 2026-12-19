@@ -1,6 +1,6 @@
 # Bike+ USB diagnostic capture
 
-For the v0.2.1 retest, [download the diagnostic APK directly](https://github.com/doudar/AfferFree/releases/download/v0.2.1/AfferFree-0.2.1-usb-debug.apk). Other builds provide a **usb-debug** Actions artifact containing the signed debug APK, this guide and SHA256SUMS.txt. Normal release APKs omit the USB logger. The app uses direct USB only.
+For the v0.2.1 retest, [download the diagnostic APK directly](https://github.com/doudar/AfferFree/releases/download/v0.2.1/AfferFree-0.2.1-usb-debug.apk). Other builds provide a **usb-debug** Actions artifact containing the signed debug APK, this guide and SHA256SUMS.txt. Normal release APKs omit the USB logger. Bike+ uses direct USB only.
 
 A v0.2.0 tester observed repeated opens with no telemetry even after confirming USB permission and isolating the controller. The one-second delay was the service retry interval. The failure stage on that Bike+ is still unknown.
 

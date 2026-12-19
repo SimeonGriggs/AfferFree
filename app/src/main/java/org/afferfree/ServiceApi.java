@@ -11,19 +11,27 @@ import org.afferfree.protocol.Control;
 import org.afferfree.protocol.Prism;
 import org.afferfree.protocol.V1Status;
 
+import java.util.function.Supplier;
+
 import static org.afferfree.client.AfferFree.*;
 
 /** One IPC contract across all models. Only the service I/O thread publishes samples. */
 final class ServiceApi extends IAfferFree.Stub {
     private final BikeBinder.Controller bike;
     private final TreadBinder.Controller tread;
+    private final Supplier<String> status;
     private final RemoteCallbackList<IMetricsListener> listeners = new RemoteCallbackList<>();
     private volatile Bundle last;
     private long sequence;
 
     ServiceApi(BikeBinder.Controller bike, TreadBinder.Controller tread) {
+        this(bike, tread, () -> bike.message());
+    }
+
+    ServiceApi(BikeBinder.Controller bike, TreadBinder.Controller tread, Supplier<String> status) {
         this.bike = bike;
         this.tread = tread;
+        this.status = status;
     }
 
     @Override public Bundle getLatest() {
@@ -34,7 +42,8 @@ final class ServiceApi extends IAfferFree.Stub {
     @Override public String getConnectionError() {
         Bundle sample = last;
         if (isFresh(sample)) return null;
-        return sample == null ? bike.message() : "USB readings timed out";
+        if (sample == null) return status.get();
+        return SENSOR_DATA.equals(sample.getString(SOURCE)) ? "SensorData readings timed out" : "USB readings timed out";
     }
 
     @Override public void subscribe(IMetricsListener listener) {
@@ -46,17 +55,21 @@ final class ServiceApi extends IAfferFree.Stub {
         if (listener != null) listeners.unregister(listener);
     }
 
-    private Bundle sample(String machine, long received) {
+    private Bundle sample(String machine, String source, long received) {
         Bundle b = new Bundle();
         b.putString(MACHINE, machine);
-        b.putString(SOURCE, USB);
+        b.putString(SOURCE, source);
         b.putLong(RECEIVED_MS, received);
         b.putLong(SEQUENCE, ++sequence);
         return b;
     }
 
     void original(V1Status s, long received) {
-        Bundle b = sample(BIKE, received);
+        original(s, received, USB);
+    }
+
+    void original(V1Status s, long received, String source) {
+        Bundle b = sample(BIKE, source, received);
         b.putInt(RPM, s.rpm);
         b.putDouble(WATTS, s.watts());
         b.putInt(RESISTANCE, s.resistance);
@@ -65,7 +78,7 @@ final class ServiceApi extends IAfferFree.Stub {
     }
 
     void plus(BikeStatus s, long received) {
-        Bundle b = sample(BIKE_PLUS, received);
+        Bundle b = sample(BIKE_PLUS, USB, received);
         b.putInt(RPM, s.rpm);
         b.putDouble(WATTS, s.watts());
         b.putInt(RESISTANCE, s.resistance);
@@ -76,7 +89,7 @@ final class ServiceApi extends IAfferFree.Stub {
     }
 
     void treadmill(TreadParcel s, boolean lockKnown, long received) {
-        Bundle b = sample(TREAD, received);
+        Bundle b = sample(TREAD, USB, received);
         b.putDouble(SPEED_MPH, s.value(TreadParcel.SPEED) / 10.0);
         b.putDouble(GRADE_PERCENT, s.value(TreadParcel.INCLINE) / 10.0);
         b.putDouble(TARGET_SPEED_MPH, s.value(TreadParcel.TARGET_SPEED) / 10.0);

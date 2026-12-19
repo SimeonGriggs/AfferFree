@@ -23,6 +23,6 @@ interface IAfferFree {
     void setIncline(int tenthsPercent);
     void stopBelt();
 
-    /** Null while readings are fresh. Otherwise, a displayable USB connection status. */
+    /** Null while readings are fresh. Otherwise, a displayable connection status. */
     @nullable String getConnectionError();
 }

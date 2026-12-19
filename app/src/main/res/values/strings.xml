@@ -30,6 +30,8 @@
     <string name="equipment">Bike   ·   Bike+   ·   Tread</string>
     <string name="tread_usb">Prism   ·   USB 317E / A004</string>
     <string name="bike_usb">Original Bike   ·   USB serial</string>
+    <string name="bike_sensor">Original Bike   ·   SensorData</string>
+    <string name="sensor_hint">SensorData needs exclusive access to the Bike’s built-in serial port.</string>
     <string name="controller">CONTROLLER</string>
     <string name="send">Send</string>
     <string name="value">Value</string>

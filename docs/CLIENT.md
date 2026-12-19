@@ -2,7 +2,14 @@
 
 Use the `client` Android library from a service, activity or another process. The generated [IAfferFree](../client/src/main/aidl/org/afferfree/client/IAfferFree.aidl) contract carries both live readings and motor requests. The client runs on Android 8 or later without a vendor library or direct hardware access.
 
-**Use the APK and AAR from 0.2.1 or later.** The service reads equipment and sends commands only over USB. `AfferFree.intent()` sets the package to `org.afferfree` and requests the `org.afferfree.client.USB` action. A 0.2.0 service cannot satisfy that request. If `bindService` returns false, report that a USB-only AfferFree service is unavailable. Do not retry with another action or package.
+**Use the matching APK and AAR from 0.3.0 or later** to receive readings from the original Bike's built-in serial port. Both bindings below target `org.afferfree`. Neither action exists on the old 0.2.0 service that could use Affernet. If `bindService` returns false, report that the requested AfferFree service is unavailable. Do not retry with another action or package.
+
+| Intent | Action | Readings |
+| --- | --- | --- |
+| `AfferFree.intent()` | `org.afferfree.client.EQUIPMENT` | USB or original Bike SensorData |
+| `AfferFree.usbIntent()` | `org.afferfree.client.USB` | Direct USB only, compatible with 0.2.1 |
+
+Apps already compiled against 0.2.1 keep their USB-only binding. To use SensorData, rebuild with the newer AAR and use `AfferFree.intent()`. If your app requires direct USB, use `usbIntent()` when updating the library.
 
 ## Add the library
 
@@ -90,7 +97,7 @@ class Equipment(
 }
 ```
 
-Binding confirms that the service is available. A controller can still be missing, busy or waiting for USB permission. `api.connectionError` in Kotlin or `api.getConnectionError()` in Java returns a displayable status when no current reading is available, or null when readings are fresh. Keep the subscription open to receive readings when USB becomes available.
+Binding confirms that the service is available. A controller can still be missing, busy or waiting for USB permission. `api.connectionError` in Kotlin or `api.getConnectionError()` in Java returns a displayable status when no current reading is available, or null when readings are fresh. Keep the subscription open while the service retries. On the original Bike, SensorData needs exclusive access to the built-in serial port.
 
 Subscription starts with the next sample. `api.latest` in Kotlin or `api.getLatest()` in Java returns a defensive snapshot, or null when offline. `onDisconnected()` reports sensor loss while the service stays bound. Android's `onServiceDisconnected` indicates loss of the service process. Recreate a binding after `onBindingDied`. Stop displaying a previously cached reading once `AfferFree.isFresh(sample)` is false, even if the client has not received a disconnect callback.
 
@@ -101,8 +108,8 @@ Use constants from [AfferFree.java](../client/src/main/java/org/afferfree/client
 | Constants | Bundle type | Meaning |
 | --- | --- | --- |
 | `MACHINE` | String | `BIKE`, `BIKE_PLUS` or `TREAD` |
-| `SOURCE` | String | Always `AfferFree.USB` (`"usb"`) |
-| `RECEIVED_MS` | long | Android elapsed realtime, in ms, for freshness on this device |
+| `SOURCE` | String | `AfferFree.USB` (`"usb"`) or `AfferFree.SENSOR_DATA` (`"sensor_data"`, original Bike only) |
+| `RECEIVED_MS` | long | Android elapsed realtime in ms when the service completed the reading |
 | `SEQUENCE` | long | Increasing counter within the service lifetime |
 | `RPM`, `RESISTANCE` | int | Bike crank rpm and resistance 0–100 |
 | `WATTS` | double | Bike power in watts |
@@ -113,6 +120,8 @@ Use constants from [AfferFree.java](../client/src/main/java/org/afferfree/client
 | `MOTOR_RPM` | int | Tread drive motor rpm |
 | `PERSON_PRESENT`, `SAFETY_KEY` | int | Tread sensor readings. A key value of 1 means present, 0 means removed |
 | `TREAD_LOCKED` | boolean | Tread lock when known. Absence means unknown |
+
+The SensorData reader collects four sequential measurements on the tested Bike, producing about two complete samples per second. `AfferFree.isFresh(sample)` checks the source and timestamp. The maximum age is 1,000 ms for SensorData and 500 ms for USB. Lost connections clear snapshots immediately.
 
 ## Send motor commands
 

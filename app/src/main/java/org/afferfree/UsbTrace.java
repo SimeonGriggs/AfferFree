@@ -36,6 +36,15 @@ final class UsbTrace {
                 + " permission=true transport=" + (machine == Machine.BIKE ? "FTDI" : "CDC-ACM"));
     }
 
+    synchronized void openingSensorData() {
+        if (!BuildConfig.DEBUG) return;
+        phase = "sensor-data-bind";
+        attempt++;
+        streaming = false;
+        lastFailure = "";
+        event("Bike transport=SensorData");
+    }
+
     synchronized void event(String message) {
         if (!BuildConfig.DEBUG) return;
         String line = "attempt=" + attempt + " phase=" + phase + " " + message;

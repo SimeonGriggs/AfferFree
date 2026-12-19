@@ -14,14 +14,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DirectUsbTest {
-    @Test public void newClientsRequireTheUsbActionAndOlderClientsKeepTheirBindings() throws Exception {
+    @Test public void newClientsAndExistingUsbOnlyClientsKeepDistinctBindings() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         Intent client = AfferFree.intent();
         assertEquals("org.afferfree", client.getPackage());
-        assertEquals("org.afferfree.client.USB", client.getAction());
+        assertEquals("org.afferfree.client.EQUIPMENT", client.getAction());
+        assertEquals("org.afferfree.client.USB", AfferFree.usbIntent().getAction());
+        assertEquals(client.getPackage(), AfferFree.usbIntent().getPackage());
         // Check manifest resolution and the local Binder descriptor separately.
         BikeService service = new BikeService();
-        for (String action : new String[]{client.getAction(), IAfferFree.DESCRIPTOR, V1Binder.API,
+        assertNotSame(service.onBind(client), service.onBind(AfferFree.usbIntent()));
+        for (String action : new String[]{client.getAction(), AfferFree.ACTION_USB, IAfferFree.DESCRIPTOR, V1Binder.API,
                 BikeBinder.API, TreadBinder.API}) {
             Intent request = new Intent(action).setPackage(client.getPackage());
             ResolveInfo resolved = context.getPackageManager().resolveService(request, 0);
@@ -29,7 +32,8 @@ public class DirectUsbTest {
             assertEquals("org.afferfree", resolved.serviceInfo.packageName);
             assertEquals(BikeService.class.getName(), resolved.serviceInfo.name);
             IBinder binder = service.onBind(request);
-            assertEquals(action.equals(client.getAction()) ? IAfferFree.DESCRIPTOR : action,
+            assertEquals(action.equals(client.getAction()) || action.equals(AfferFree.ACTION_USB)
+                            ? IAfferFree.DESCRIPTOR : action,
                     binder.getInterfaceDescriptor());
         }
     }

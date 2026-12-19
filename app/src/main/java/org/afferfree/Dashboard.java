@@ -79,7 +79,7 @@ public final class Dashboard extends Activity implements ServiceConnection {
     private final ExecutorService writes = Executors.newSingleThreadExecutor();
     private BikeService bike;
     private Machine displayed;
-    private boolean bound, sending;
+    private boolean bound, sending, displayedSensor;
     private Action selected;
     private Button command, send;
     private EditText value;
@@ -190,9 +190,10 @@ public final class Dashboard extends Activity implements ServiceConnection {
         }
     };
 
-    private void configure(Machine machine) {
-        if (displayed == machine) return;
+    private void configure(Machine machine, boolean sensor) {
+        if (displayed == machine && displayedSensor == sensor) return;
         displayed = machine;
+        displayedSensor = sensor;
         boolean tread = machine == Machine.TREAD;
         boolean controls = machine == Machine.PLUS || tread;
         if (controls && (selected.tread != null) != tread) select(tread ? Action.GRADE : Action.RESISTANCE);
@@ -204,7 +205,7 @@ public final class Dashboard extends Activity implements ServiceConnection {
         controller.setText(switch (machine) {
             case NONE -> R.string.equipment;
             case PLUS -> R.string.usb_id;
-            case BIKE -> R.string.bike_usb;
+            case BIKE -> sensor ? R.string.bike_sensor : R.string.bike_usb;
             case TREAD -> R.string.tread_usb;
         });
         actionTitle.setText(switch (machine) {
@@ -236,13 +237,15 @@ public final class Dashboard extends Activity implements ServiceConnection {
     }
 
     private void render(Machine machine, String message, BikeStatus s, V1Status v, TreadParcel t) {
-        configure(machine);
+        boolean sensor = machine == Machine.BIKE && bike != null && bike.usesSensorData();
+        configure(machine, sensor);
         boolean live = s != null || t != null || v != null;
         send.setEnabled(!sending && (s != null || t != null));
         send.setAlpha(send.isEnabled() ? 1f : 0.45f);
         state.setText(message);
         state.setTextColor(live ? 0xffc2f861 : 0xffffd08c);
-        hint.setText(!live ? getString(R.string.connection)
+        hint.setText(sensor ? getString(R.string.sensor_hint)
+                : !live ? getString(R.string.connection)
                 : s != null ? getString(R.string.online, s.firmware, s.formatV2 ? "V2" : "Legacy")
                 : getString(R.string.direct_usb));
         if (t != null) {

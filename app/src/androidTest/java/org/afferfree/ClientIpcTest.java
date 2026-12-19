@@ -102,6 +102,17 @@ public class ClientIpcTest implements ServiceConnection, BikeBinder.Controller, 
             assertEquals(42, bike.getInt(AfferFree.RESISTANCE));
             assertTrue(writes.isEmpty());
 
+            simulated.original(Samples.original(), SystemClock.elapsedRealtime(), AfferFree.SENSOR_DATA);
+            Bundle sensor = result(3);
+            assertEquals(AfferFree.SENSOR_DATA, sensor.getString(AfferFree.SOURCE));
+            assertEquals(AfferFree.BIKE, sensor.getString(AfferFree.MACHINE));
+            assertEquals(654, sensor.getInt(AfferFree.ADC));
+            assertTrue(sensor.getLong(AfferFree.SEQUENCE) > bike.getLong(AfferFree.SEQUENCE));
+            assertTrue(writes.isEmpty());
+            simulated.offline();
+            result(4);
+            assertNull(simulated.getLatest());
+
             active = Machine.PLUS;
             simulated.plus(Samples.plus(), SystemClock.elapsedRealtime());
             Bundle plus = result(3);

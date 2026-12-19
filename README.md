@@ -1,16 +1,16 @@
 # AfferFree
 
-AfferFree is an MIT-licensed Android service for Peloton Bike, Bike+ and Tread. It starts on boot, connects directly to one USB controller and shares metrics and motor commands with other Android services over Binder. It works offline.
+AfferFree is an MIT-licensed Android service for Peloton Bike, Bike+ and Tread. It starts on boot and shares live metrics and supported motor commands with other Android apps over Binder. It works offline.
 
-**USB only since 0.2.1.** AfferFree never looks up, binds to or forwards commands to Affernet. If USB hardware is missing or inaccessible, readings are unavailable and commands fail. Use the matching APK and client AAR. The earlier 0.2.0 prerelease could use Affernet on Bike and Tread tablets.
+**Original Bike support in 0.3.0** uses the tablet's separate SensorData service to read its built-in serial port. AfferFree never looks up, binds to, starts, stops or forwards requests to Affernet. If the selected connection is unavailable, AfferFree reports a connection error. The old 0.2.0 prerelease could use Affernet.
 
 | Machine | Live metrics | Motor commands | Connections |
 | --- | --- | --- | --- |
-| Original Bike (V1) | Cadence, watts, resistance, sensor ADC | The resistance knob is manual | Dedicated FTDI USB serial adapter at 19,200 baud |
+| Original Bike (V1) | Cadence, watts, resistance, sensor ADC when available | Manual resistance knob | Built-in serial via SensorData on RB1VO/RB1VQ tablets, or dedicated FTDI USB serial |
 | Bike+ (Titan) | Cadence, watts, resistance, targets, motor position | Resistance, target power, position, homing and calibration | USB `317e:a005` |
 | Tread (Prism) | Speed, incline, targets, safety key, presence, lock status when known | Speed and incline targets, belt stop | USB `317e:a004` |
 
-**Hardware status** — Experimental. Direct Bike, Bike+ and Tread operation and motor response still require physical verification. The original Bike tablet we checked restricted the built-in serial port to the system account. That port alone cannot supply readings to this app. Tread+ (Aurora) uses a different controller.
+**Hardware status** — Experimental. A separate Android app received [live SensorData readings on a stationary original Bike](docs/EQUIPMENT.md#hardware-verification). A [Bike+ tester](https://github.com/doudar/AfferFree/issues/1) reported working USB telemetry. Original Bike readings under load, the FTDI adapter and physical Tread operation still need verification. Tread+ (Aurora) uses a different controller.
 
 ## Install and start
 
@@ -26,7 +26,9 @@ adb -s DEVICE shell am start -n org.afferfree/.Dashboard
 
 Launch once after installation so Android can deliver boot broadcasts. Closing the dashboard leaves the sticky foreground service running. Boot, unlock and package updates reuse the same service. After a force-stop, launch it again. Startup polls for metrics and sends no motor commands.
 
-Attach one supported USB controller and grant access when prompted. For the original Bike, connect a dedicated FTDI adapter to the sensor and choose AfferFree from Android's USB chooser. Access may need to be granted again after unplugging.
+On an original Bike tablet, leave SensorData installed and unlock the tablet. AfferFree selects it automatically when there is no selected USB controller. **Only one reader can hold the built-in serial port.** If Affernet or another reader owns it, SensorData can time out. AfferFree retries without managing the other app.
+
+For USB, attach one supported controller and grant access when prompted. For a dedicated original Bike FTDI adapter, choose AfferFree from Android's USB chooser. A selected USB controller takes priority. Access may need to be granted again after unplugging.
 
 **Bike+ opens and closes without readings?** Use the separate [USB debug build and capture guide](docs/BIKE_PLUS_USB.md). It records interface claims, CDC setup, initial transfers and per-second byte and sample counts. Give AfferFree exclusive access to the controller during the test. A second reader can lose its connection when Android claims the USB interfaces.
 
@@ -38,7 +40,9 @@ The [client library](client) provides one binding for all three machines. Copy `
 context.bindService(AfferFree.intent(), connection, Context.BIND_AUTO_CREATE)
 ```
 
-Use `IAfferFree.Stub.asInterface(binder)` in `onServiceConnected`. Subscribe to updates, read a snapshot or send a command from a worker thread. A successful binding connects you to the Android service. Check `api.latest` for a live reading. When it is null, `api.connectionError` explains why. Snapshots expire after 500 ms. Commands are never replayed on reconnect.
+Use `IAfferFree.Stub.asInterface(binder)` in `onServiceConnected`. Subscribe to updates, read a snapshot or send a command from a worker thread. A successful binding connects you to the Android service. Check `api.latest` for a live reading. When it is null, `api.connectionError` explains why. Use `AfferFree.isFresh(sample)` to expire cached readings after 500 ms for USB or 1 second for SensorData. Commands are never replayed on reconnect.
+
+Use the matching 0.3.0 APK and AAR for SensorData. Existing 0.2.1 clients and new clients using `AfferFree.usbIntent()` receive USB readings only.
 
 - [Client integration](docs/CLIENT.md) covers the complete subscription lifecycle, units, commands and error handling.
 - [Legacy Binder compatibility](docs/ANDROID.md) covers `IV1Interface`, `IBikeInterface` and `ITreadInterface` for existing clients. Bind to the AfferFree package.
@@ -86,4 +90,4 @@ Stop a monitor with Ctrl+C before opening the same port again. Automatic selecti
 
 ## License
 
-Original AfferFree code is under the [MIT License](LICENSE). See [third-party notices](docs/THIRD_PARTY.md) for the Gradle wrapper and desktop library. No vendor APK or extracted vendor code is distributed or required.
+Original AfferFree code is under the [MIT License](LICENSE). See [third-party notices](docs/THIRD_PARTY.md) for the Gradle wrapper and desktop library. No vendor APK or extracted vendor code is distributed. Only the built-in serial connection requires SensorData on the tablet.

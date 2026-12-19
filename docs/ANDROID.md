@@ -2,9 +2,9 @@
 
 For new integrations use the [AfferFree client AAR](CLIENT.md). It handles subscriptions, snapshots and motor commands with one binding. The following contracts support existing clients that use Affernet transaction numbers.
 
-AfferFree implements these interfaces locally on `org.afferfree`. The identifiers below are Binder descriptors and incoming intent actions. They do not identify an app that AfferFree contacts. The service does not query or bind to Affernet, read its callbacks, forward commands to it, or inspect tablet platform settings. Only a direct USB controller supplies readings.
+AfferFree implements these interfaces locally on `org.afferfree`. The identifiers below are Binder descriptors and incoming intent actions. They do not identify an app that AfferFree contacts. The service does not query or bind to Affernet, read its callbacks, forward commands to it, or inspect tablet platform settings. The only outbound equipment binding is to the separate [SensorData service](EQUIPMENT.md#built-in-serial-port) on original Bike tablets.
 
-The current client uses the package-scoped `org.afferfree.client.USB` action. This prevents an updated client from binding to v0.2.0, which could use Affernet. The service also accepts `org.afferfree.client.IAfferFree` and the actions below for existing clients. All bindings use the same USB connection. If you need to enforce USB-only service selection, use the current AAR.
+The 0.3.0 client uses the package-scoped `org.afferfree.client.EQUIPMENT` action for USB and SensorData. `org.afferfree.client.USB` and the earlier `org.afferfree.client.IAfferFree` action have separate USB-only subscriptions and snapshots. To enforce USB-only selection across versions, use `AfferFree.usbIntent()`. Both named client helpers reject v0.2.0.
 
 ## Bind a client
 
@@ -76,7 +76,7 @@ fun setResistance(remote: IBinder, value: Int) {
 
 ## Original Bike
 
-The original Bike publishes `BikeData` on a callback. Subscribe using transaction 1 and unsubscribe using 2. Both take a strong callback binder followed by the client name string. Transaction 4 takes an interval in milliseconds and returns 0 on success. Transaction 11 takes the out-array length 31 and returns an int array of sensor calibration points when available. It queries the original Bike sensor directly over FTDI USB serial.
+The original Bike publishes `BikeData` from SensorData or FTDI on a callback. Subscribe using transaction 1 and unsubscribe using 2. Both take a strong callback binder followed by the client name string. Transaction 4 takes an interval in milliseconds and returns 0 on success. Transaction 11 takes the out-array length 31 and returns an int array of sensor calibration points over FTDI only. It reports the table as unavailable on SensorData.
 
 One-way callback 1 starts with the interface token and an int presence flag. The next four longs and two ints follow the same order as the Bike+ snapshot above. The V1 stepper and load-cell slots are zero. The ADC appears later in the [V1 parcel](../app/src/main/java/org/afferfree/V1Parcel.java). Callback 2 reports a long error, including 100 on timeout.
 
@@ -125,7 +125,7 @@ The compatibility API omits simulated modes, destructive provisioning, firmware 
 
 ## Startup
 
-The non-exported receiver handles locked boot, completed boot and package replacement. Repeated starts reuse the polling loop. Android 14 and newer use the special-use foreground service type while awaiting a USB controller. A live USB connection switches to connected-device mode. No network permission is needed. See [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) and [background start conditions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
+The non-exported receiver handles locked boot, completed boot and package replacement. Repeated starts reuse the polling loop. SensorData binding waits for user unlock. Android 14 and newer use the special-use foreground service type while waiting for equipment or reading SensorData. A live USB connection switches to connected-device mode. No network permission is needed. See [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) and [background start conditions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start).
 
 The service asks for USB access after the user unlocks the host. If permission is denied, reconnect the controller and grant access. Local USB policy, competing owners and OEM boot restrictions can prevent operation. The service starts independently of the USB grant.
 
@@ -150,4 +150,14 @@ adb -s $serial shell dumpsys activity services org.afferfree
 
 Wait for the boot property to reach 1 before checking the service. An Android 16 emulator showed a single BikeService with `isForeground=true`, `startRequested=true` and start reason `LOCKED_BOOT_COMPLETED`. The dashboard was closed before reboot.
 
-The cross-app test binds to the real exported service from a separate process and UID on an emulator with no controller attached. It verifies the USB connection error. It then uses simulated controllers to verify subscriptions, USB source fields and commands. `DirectUsbTest` checks incoming Binder compatibility and offline command rejection. Neither test sends motor commands to equipment.
+The cross-app test binds to the real exported service from a separate process and UID on an emulator with no controller attached. It verifies the USB connection error. It then uses simulated controllers to verify subscriptions, both sources and commands. `DirectUsbTest` checks incoming Binder compatibility and offline command rejection. `SensorDataTest` exercises Messenger requests, malformed and late replies, timeouts and service loss. These tests send no motor commands to equipment.
+
+### Original Bike hardware check
+
+On an idle original Bike with the serial port available, install the matching service APK and the separate client test APK. Run this bounded, read-only check with the tablet's ADB identifier. The check subscribes through both actions, validates the readings and snapshots between callbacks, and verifies that USB-only clients receive no SensorData. It never changes other apps or issues motor commands.
+
+```powershell
+adb -s DEVICE shell am instrument -w -e class org.afferfree.client.test.OriginalBikeLiveTest -e liveOriginalBike true org.afferfree.client.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Check for a `telemetry` line and `OK (1 test)`. Remove the test client with `adb -s DEVICE uninstall org.afferfree.client.test` when finished.

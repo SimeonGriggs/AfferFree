@@ -4,13 +4,25 @@ The Android service and desktop CLI use the same parsers. All offsets below are 
 
 ## Source selection
 
-AfferFree selects equipment from the physical USB devices Android makes available. It never looks for a vendor service or uses tablet settings to select a machine. Both metrics and commands use that one USB connection. If no supported device can be opened, the service stays offline and retries USB discovery.
+AfferFree uses one connection at a time. A selected USB controller takes priority, even if opening it fails. Without one, an original Bike tablet can use its built-in serial port through SensorData. AfferFree never queries, binds to or controls Affernet. A connection failure clears the current reading and triggers a retry.
 
 Connect one supported controller or dedicated serial adapter. AfferFree checks the controller identity before using the Bike+ or Tread protocol. It considers a generic FTDI adapter only after Android grants access. Unplugging a controller discards its readings. No command is retried on a new connection.
 
 ## Original Bike
 
+### Built-in serial port
+
+On RB1VO and RB1VQ models (including `PLTN-RB1VO-2`), AfferFree waits for user unlock and binds explicitly to `com.peloton.service.SensorData/com.peloton.sensor.SensorService`. The intent uses action `android.intent.action.peloton.SensorData` and category `com.peloton.sensor.category.BIKE`. This separate, preinstalled service has access to the internal serial port. AfferFree needs no root access, system signature or changes to serial port permissions.
+
+Keep the port free for SensorData. On the tested Bike, the stock reader held `/dev/ttyO0` exclusively. A timeout can mean another reader owns the port. AfferFree reports the failure and retries with delays from one to eight seconds. It never stops or disables the other reader.
+
+[SensorDataLink](../app/src/main/java/org/afferfree/SensorDataLink.java) uses Android Messenger one-shot reads (message 12) with a unique `requestId`, a fixed comma-separated hex `command` and a reply Messenger. Only message 14 with a matching ID supplies a `responseHexString`. The first poll identifies a combined or four-frame sensor. For a four-frame sensor, subsequent polls queue one set of the four queries below. Each set has a single one-second deadline. Late, malformed or incomplete replies never fill gaps in another reading. SensorData carries no calibration or motor requests.
+
+### USB serial
+
 Use a dedicated port at **19,200 baud, 8N1**, with no flow control. Android supports the FT232R and FT231X identifiers `0403:6001` and `0403:6015`. Each FTDI bulk input packet has a two-byte status prefix. The 19,200 baud divisor is 156.25, encoded as `809C`. See the [FTDI USB protocol definitions](https://github.com/torvalds/linux/blob/master/drivers/usb/serial/ftdi_sio.h).
+
+### Shared measurements
 
 | Measurement | Request in hex | Reply digits | Reading |
 | --- | --- | --- | --- |
@@ -23,11 +35,11 @@ Requests contain a start byte, measurement ID, sum of the first two bytes modulo
 
 A complete round yields one reading. The live reader rejects a mismatched measurement, bad length, non-decimal digit, checksum failure, timeout or incomplete round. The capture reader also accepts a missing ADC field and the tablet's 12-byte zero-padded fields. Some controllers return an 11-byte combined `E1` reply with a six-byte binary payload and XOR checksum. AfferFree reports the sensor's own watt value on that path. Its low-cadence behavior has not been checked on hardware.
 
-An explicit calibration-table read requests indices 0 through 30 using `F7 INDEX SUM F6`. AfferFree expects a four-digit `F1 F7` reply for each. It never writes the table. Calibration corrections or power estimates maintained by other apps can differ from direct sensor readings.
+An explicit FTDI calibration-table read requests indices 0 through 30 using `F7 INDEX SUM F6`. AfferFree expects a four-digit `F1 F7` reply for each. It never writes the table. Calibration corrections or power estimates maintained by other apps can differ from direct sensor readings.
 
 ### Hardware verification
 
-The original Bike tablet we inspected ran Android 11 and restricted its internal serial port to the system account. An earlier test verified the decoder against readings provided by Affernet. That test did not exercise direct USB. The vendor connection has been removed. A dedicated FTDI adapter, calibration-table requests and readings under load still need physical verification.
+A stationary `PLTN-RB1VO-2` on Android 11 with SensorData 2.8.3016 delivered cadence, watts, manual resistance and ADC to a [separate Android test client](ANDROID.md#original-bike-hardware-check) about twice a second. The USB-only binding stayed empty. With the port already in use, the equipment binding reported a timeout. Readings while pedaling, RB1VQ hardware, FTDI and calibration-table reads still need physical verification.
 
 ## Tread
 

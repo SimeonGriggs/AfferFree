@@ -3,7 +3,7 @@ package org.afferfree;
 import org.afferfree.protocol.Prism;
 import org.afferfree.protocol.Titan;
 
-/** Only a supported physical USB device can select a machine. */
+/** USB selects the controller. Original Bike tablets can also use their built-in sensors. */
 enum Machine {
     NONE("equipment"), BIKE("Bike"), PLUS("Bike+"), TREAD("Tread");
 
