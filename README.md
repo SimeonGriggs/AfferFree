@@ -44,6 +44,7 @@ Use `IAfferFree.Stub.asInterface(binder)` in `onServiceConnected`. Subscribe to 
 
 Use the matching 0.3.0 APK and AAR for SensorData. Existing 0.2.1 clients and new clients using `AfferFree.usbIntent()` receive USB readings only.
 
+- [Optional Grupetto fallback](docs/CLIENT.md#optional-grupetto-fallback) lets an app use Grupetto's live measurements when standalone AfferFree is unavailable.
 - [Client integration](docs/CLIENT.md) covers the complete subscription lifecycle, units, commands and error handling.
 - [Legacy Binder compatibility](docs/ANDROID.md) covers `IV1Interface`, `IBikeInterface` and `ITreadInterface` for existing clients. Bind to the AfferFree package.
 - [Bike and Tread protocols](docs/EQUIPMENT.md) and [Bike+ protocol](docs/TITAN.md) document the serial formats and hardware limits.
