@@ -2,6 +2,7 @@ package org.afferfree.client;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 
 import java.util.function.Predicate;
@@ -20,14 +21,23 @@ public final class GrupettoFallback {
     /** Additional SOURCE value for Grupetto's native equipment readings. */
     public static final String NATIVE = "grupetto_native";
 
-    /** Return a package-scoped equipment Intent, or null if no compatible service is visible. */
+    /** Return a package-scoped equipment Intent, or null if the preferred service is inaccessible. */
     public static Intent findEquipment(Context context) {
-        return select(false, intent -> available(context, intent));
+        return find(context, false);
     }
 
     /** Same priority as findEquipment, restricted to direct USB readings. */
     public static Intent findUsb(Context context) {
-        return select(true, intent -> available(context, intent));
+        return find(context, true);
+    }
+
+    private static Intent find(Context context, boolean usbOnly) {
+        Intent intent = select(usbOnly, candidate -> available(context, candidate));
+        if (intent == null) return null;
+        // A provider installed after its client may define a permission Android hasn't granted
+        // to the client yet. Standalone still owns the session while it is installed.
+        String permission = PACKAGE.equals(intent.getPackage()) ? READ_PERMISSION : "org.afferfree.permission.BIKE";
+        return context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ? intent : null;
     }
 
     private static boolean available(Context context, Intent intent) {

@@ -1,7 +1,9 @@
 package org.afferfree.client;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -16,6 +18,17 @@ public class GrupettoFallbackTest {
         assertTrue(AfferFree.usbIntent().filterEquals(GrupettoFallback.findUsb(context)));
         assertEquals("org.afferfree", AfferFree.intent().getPackage());
         assertEquals("org.afferfree", AfferFree.usbIntent().getPackage());
+    }
+
+    @Test public void missingInstallTimeGrantDoesNotRouteAroundStandalone() {
+        Context client = new ContextWrapper(InstrumentationRegistry.getInstrumentation().getTargetContext()) {
+            @Override public int checkSelfPermission(String permission) {
+                assertEquals("org.afferfree.permission.BIKE", permission);
+                return PackageManager.PERMISSION_DENIED;
+            }
+        };
+        assertNull(GrupettoFallback.findEquipment(client));
+        assertNull(GrupettoFallback.findUsb(client));
     }
 
     @Test public void noStandaloneSelectsOnlyTheMatchingGrupettoAction() {

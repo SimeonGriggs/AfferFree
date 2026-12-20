@@ -43,7 +43,9 @@ bound = context.bindService(intent, this, Context.BIND_AUTO_CREATE)
 return bound
 ```
 
-Discovery prefers standalone equipment, then standalone USB for 0.2.1, then Grupetto. Use `findUsb(context)` to accept only direct USB data. Both lookups return null when no suitable service resolves. An installed standalone service retains priority even if its current reading is missing. If packages change, unbind and run discovery again, including after `onNullBinding` or `onBindingDied`. Clear cached measurements and avoid replaying commands.
+Discovery prefers standalone equipment, then standalone USB for 0.2.1, then Grupetto. Use `findUsb(context)` to accept only direct USB data. Both lookups return null when no suitable service resolves or the preferred provider's read permission is missing. An installed standalone service retains priority even if its current reading is missing. If packages change, unbind and run discovery again, including after `onNullBinding` or `onBindingDied`. Clear cached measurements and avoid replaying commands.
+
+**Install the provider before the client when possible.** On Android 16, installing a provider later can leave its normal permission ungranted. Updating or reinstalling the client in place after the provider is installed restores access. Handle `SecurityException` from `bindService` if the permission changes after discovery.
 
 Check `name.packageName == GrupettoFallback.PACKAGE` in `onServiceConnected` to identify this provider. Grupetto can report an additional `SOURCE` value of `GrupettoFallback.NATIVE` for its native equipment stream. `AfferFree.isFresh` applies a 500 ms limit to it. Read optional fields only when present.
 
