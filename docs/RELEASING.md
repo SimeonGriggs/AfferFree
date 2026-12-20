@@ -36,7 +36,7 @@ Only release builds request signing secrets. Partial signing configuration fails
 
 ## Verification and downloads
 
-The build runs the protocol and CLI tests, checks Android lint, builds debug and release packages, and runs Binder tests on an Android emulator. Hosted builds use the [Google Cloud Maven Central mirror](https://storage-download.googleapis.com/maven-central/index.html) to reduce rate limiting on shared runners. A client APK with its own UID binds to the service. Its motor requests use test doubles. The emulator checks that missing USB hardware returns a connection error. [The packaging check](../scripts/ci/verify-usb.sh) inspects the compiled manifest and DEX files for the USB binding action and rejects the former Affernet package lookup and bridge. The six incoming Binder interface and callback descriptors remain valid.
+The build runs the protocol and CLI tests, checks Android lint, builds debug and release packages, and runs Binder tests on an Android emulator. Hosted builds use the [Google Cloud Maven Central mirror](https://storage-download.googleapis.com/maven-central/index.html) to reduce rate limiting on shared runners. A client APK with its own UID binds to the service. Its motor requests use test doubles. The emulator checks that missing USB hardware returns a connection error. [The packaging check](../scripts/ci/verify-usb.sh) verifies the USB and equipment actions, stock package query and service metadata. It allows the six legacy Binder descriptors and the passive binding's explicit package and component in DEX files, while rejecting the former stock bridge and platform lookup.
 
 | File | Purpose |
 | --- | --- |

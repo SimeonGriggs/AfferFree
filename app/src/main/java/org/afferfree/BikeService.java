@@ -57,6 +57,8 @@ public final class BikeService extends Service implements BikeBinder.Controller,
     private final ServiceApi usbApi = new ServiceApi(this, this, this::usbMessage);
     private UsbManager manager;
     private volatile SensorDataLink sensorData;
+    // One attempt per internal serial session, even when SensorData reconnects.
+    private volatile PassiveBikeBinding stock;
     private volatile boolean sensorMode;
     private volatile BikeSession session;
     private volatile V1Session serialBike;
@@ -138,10 +140,31 @@ public final class BikeService extends Service implements BikeBinder.Controller,
     private void tick() {
         if (stopped) return;
         int delay = 1000;
+        boolean awaitingSensor = false;
         try {
-            // A newly selected adapter takes priority. Release SensorData before opening USB.
-            if (sensorData != null && manager != null && UsbPort.find(manager) != null) disconnect();
-            if (session == null && serialBike == null && serialTread == null && sensorData == null && !open()) return;
+            if (session == null && serialBike == null && serialTread == null) {
+                UsbDevice device = manager == null ? null : UsbPort.find(manager);
+                if (device != null) {
+                    // A newly selected adapter takes priority over both internal bindings.
+                    releaseStock();
+                    if (sensorData != null) disconnect();
+                }
+                if (sensorData == null) {
+                    // A failed reconnect after a missed round also leaves us without readings.
+                    awaitingSensor = stock != null;
+                    if (!open(device)) return;
+                }
+            }
+            if (stopped) return;
+            if (sensorData != null && stock == null) {
+                stock = new PassiveBikeBinding(getApplicationContext());
+                if (!stopped && stock.bind()) {
+                    // Let the stock service complete its initial probe before the first serial request.
+                    delay = PassiveBikeBinding.PROBE_MS;
+                    return;
+                }
+                if (stopped) return;
+            }
             trace.stage(sensorMode ? "sensor-data" : "poll");
             if (session != null) {
                 BikeStatus status = session.poll();
@@ -153,8 +176,11 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 binder.publish(status);
                 delay = Titan.INTERVAL_MS;
             } else if (serialBike != null || sensorData != null) {
+                awaitingSensor = sensorData != null;
                 V1Status status = sensorData == null ? serialBike.poll() : sensorData.poll();
                 if (stopped) return;
+                if (awaitingSensor) stock.receivedReading();
+                awaitingSensor = false;
                 bikeData = status;
                 connected();
                 api.original(status, received, sensorMode ? AfferFree.SENSOR_DATA : AfferFree.USB);
@@ -173,6 +199,13 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 delay = Prism.INTERVAL_MS;
             }
         } catch (IOException | RuntimeException e) {
+            if (stock != null) {
+                if (awaitingSensor && !stopped) {
+                    if (stock.missedReading()) retryMs = 1000;
+                } else {
+                    releaseStock();
+                }
+            }
             // Space out attempts to claim a busy USB interface or serial service.
             if (machine == Machine.PLUS || sensorMode) {
                 delay = retryMs;
@@ -186,14 +219,14 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         }
     }
 
-    private boolean open() throws IOException {
+    private boolean open(UsbDevice device) throws IOException {
         trace.stage("discovery");
-        UsbDevice device = manager == null ? null : UsbPort.find(manager);
         sensorMode = device == null && SensorDataLink.supports(Build.MODEL);
         if (sensorMode) {
             machine = Machine.BIKE;
             requestedId = -1;
             if (!getSystemService(UserManager.class).isUserUnlocked()) {
+                releaseStock();
                 trace.stage("locked");
                 message = "Unlock the tablet to use Bike SensorData";
                 main.post(() -> foreground(false));
@@ -352,6 +385,11 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         treadData = null;
     }
 
+    private void releaseStock() {
+        if (stock != null) stock.close();
+        stock = null;
+    }
+
     private void disconnect() {
         BikeSession titan = session;
         V1Session bike = serialBike;
@@ -376,10 +414,13 @@ public final class BikeService extends Service implements BikeBinder.Controller,
 
     @Override public void onDestroy() {
         stopped = true;
+        PassiveBikeBinding passive = stock;
+        if (passive != null) passive.cancel();
         SensorDataLink sensor = sensorData;
         if (sensor != null) sensor.cancel();
         main.removeCallbacks(reportUsb);
         io.execute(() -> {
+            releaseStock();
             disconnect();
             binder.close();
             original.close();

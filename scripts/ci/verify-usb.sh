@@ -5,10 +5,14 @@ apk=${1:?Supply a service APK}
 aapt="${ANDROID_HOME:?Missing ANDROID_HOME}/build-tools/36.0.0/aapt"
 manifest=$("$aapt" dump xmltree "$apk" AndroidManifest.xml)
 
-# Clients may call the legacy interfaces on AfferFree. The service must never
-# look up the Affernet package or read platform settings to choose a transport.
-if grep -Eq '"com\.onepeloton\.affernetservice"|\.AffernetService"' <<<"$manifest"; then
-    echo 'Unexpected Affernet package or component in the manifest' >&2
+# The original Bike can hold a passive binding. Never register a stock component.
+if grep -Eq '\.AffernetService"' <<<"$manifest"; then
+    echo 'Unexpected stock component in the manifest' >&2
+    exit 1
+fi
+if ! grep -Fq '"com.onepeloton.affernetservice"' <<<"$manifest" ||
+   ! grep -Fq '"org.afferfree.MANAGES_AFFERNET"' <<<"$manifest"; then
+    echo 'Missing passive binding package query or ownership metadata' >&2
     exit 1
 fi
 if ! grep -Fq '"org.afferfree.client.USB"' <<<"$manifest"; then
@@ -22,15 +26,15 @@ if ! grep -Fq '"org.afferfree.client.EQUIPMENT"' <<<"$manifest" ||
 fi
 
 # DEX strings have a length prefix, sometimes a printable byte. Allow just
-# the six fully qualified Binder descriptors used by incoming clients.
+# the stock package and component in addition to the six Binder descriptors.
 unexpected=$(unzip -p "$apk" 'classes*.dex' | tr -cs '[:print:]' '\n' |
     awk 'tolower($0) ~ /affernet|peloton_platform|stocklink/ &&
-         !/^.?com\.onepeloton\.affernetservice\.I(Bike|V1|Tread)(Interface|Callback)$/')
+         !/^.?com\.onepeloton\.affernetservice(\.AffernetService|\.I(Bike|V1|Tread)(Interface|Callback))?$/')
 if [[ -n "$unexpected" ]]; then
     printf 'Unexpected Affernet reference in service code\n%s\n' "$unexpected" >&2
     exit 1
 fi
-echo 'USB-only and equipment bindings verified. No outgoing Affernet references.'
+echo 'USB-only and equipment bindings verified. Stock references limited to the expected names.'
 
 # The public release must never contain the debug log sink, even if its UI is closed.
 actual=release

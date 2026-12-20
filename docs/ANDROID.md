@@ -2,7 +2,7 @@
 
 For new integrations use the [AfferFree client AAR](CLIENT.md). It handles subscriptions, snapshots and motor commands with one binding. The following contracts support existing clients that use Affernet transaction numbers.
 
-AfferFree implements these interfaces locally on `org.afferfree`. The identifiers below are Binder descriptors and incoming intent actions. They do not identify an app that AfferFree contacts. The service does not query or bind to Affernet, read its callbacks, forward commands to it, or inspect tablet platform settings. The only outbound equipment binding is to the separate [SensorData service](EQUIPMENT.md#built-in-serial-port) on original Bike tablets.
+AfferFree implements these interfaces locally on `org.afferfree`. On original Bike tablets, [SensorData](EQUIPMENT.md#built-in-serial-port) supplies the internal serial readings. A separate passive binding uses the V1 action and the explicit stock Affernet component to limit repeated serial probes. AfferFree never calls that Binder or forwards commands to it.
 
 The 0.3.0 client uses the package-scoped `org.afferfree.client.EQUIPMENT` action for USB and SensorData. `org.afferfree.client.USB` and the earlier `org.afferfree.client.IAfferFree` action have separate USB-only subscriptions and snapshots. To enforce USB-only selection across versions, use `AfferFree.usbIntent()`. Both named client helpers reject v0.2.0.
 
@@ -150,11 +150,11 @@ adb -s $serial shell dumpsys activity services org.afferfree
 
 Wait for the boot property to reach 1 before checking the service. An Android 16 emulator showed a single BikeService with `isForeground=true`, `startRequested=true` and start reason `LOCKED_BOOT_COMPLETED`. The dashboard was closed before reboot.
 
-The cross-app test binds to the real exported service from a separate process and UID on an emulator with no controller attached. It verifies the USB connection error. It then uses simulated controllers to verify subscriptions, both sources and commands. `DirectUsbTest` checks incoming Binder compatibility and offline command rejection. `SensorDataTest` exercises Messenger requests, malformed and late replies, timeouts and service loss. These tests send no motor commands to equipment.
+The cross-app test binds to the real exported service from a separate process and UID on an emulator with no controller attached. It verifies the USB connection error. It then uses simulated controllers to verify subscriptions, both sources and commands. `DirectUsbTest` checks incoming Binder compatibility, service metadata and offline command rejection. `SensorDataTest` exercises Messenger requests, malformed and late replies, timeouts and service loss. `PassiveBikeBindingTest` checks the stock component, dropped readings, release order and denied access with a fake Android context. These tests send no motor commands to equipment.
 
 ### Original Bike hardware check
 
-On an idle original Bike with the serial port available, install the matching service APK and the separate client test APK. Run this bounded, read-only check with the tablet's ADB identifier. The check subscribes through both actions, validates the readings and snapshots between callbacks, and verifies that USB-only clients receive no SensorData. It never changes other apps or issues motor commands.
+On an idle original Bike with the serial port available, install the matching service APK and the separate client test APK. Run this bounded check with the tablet's ADB identifier. The check subscribes through both actions, validates the readings and snapshots between callbacks, and verifies that USB-only clients receive no SensorData. The service can bind to Affernet and ask Android to stop it after repeated failed readings. The check issues no motor commands.
 
 ```powershell
 adb -s DEVICE shell am instrument -w -e class org.afferfree.client.test.OriginalBikeLiveTest -e liveOriginalBike true org.afferfree.client.test/androidx.test.runner.AndroidJUnitRunner

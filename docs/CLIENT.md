@@ -129,6 +129,8 @@ class Equipment(
 
 Binding confirms that the service is available. A controller can still be missing, busy or waiting for USB permission. `api.connectionError` in Kotlin or `api.getConnectionError()` in Java returns a displayable status when no current reading is available, or null when readings are fresh. Keep the subscription open while the service retries. On the original Bike, SensorData needs exclusive access to the built-in serial port.
 
+When resolving `org.afferfree/.BikeService` with `PackageManager.GET_META_DATA`, check `serviceInfo.metaData?.getBoolean("org.afferfree.MANAGES_AFFERNET") == true`. This flag means the service owns the [passive Affernet binding and stop fallback](EQUIPMENT.md#built-in-serial-port) for original Bike SensorData. Release any existing Affernet connection before using this provider and let it handle the stock service. Allow time for the initial two-second probe and possible retries. Earlier builds omit the flag.
+
 Subscription starts with the next sample. `api.latest` in Kotlin or `api.getLatest()` in Java returns a defensive snapshot, or null when offline. `onDisconnected()` reports sensor loss while the service stays bound. Android's `onServiceDisconnected` indicates loss of the service process. Recreate a binding after `onBindingDied`. Stop displaying a previously cached reading once `AfferFree.isFresh(sample)` is false, even if the client has not received a disconnect callback.
 
 ## Sample fields

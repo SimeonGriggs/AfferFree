@@ -4,7 +4,7 @@ The Android service and desktop CLI use the same parsers. All offsets below are 
 
 ## Source selection
 
-AfferFree uses one connection at a time. A selected USB controller takes priority, even if opening it fails. Without one, an original Bike tablet can use its built-in serial port through SensorData. AfferFree never queries, binds to or controls Affernet. A connection failure clears the current reading and triggers a retry.
+AfferFree uses one source of readings at a time. A selected USB controller takes priority, even if opening it fails. Without one, an original Bike tablet can use its built-in serial port through SensorData. A connection failure clears the current reading and triggers a retry.
 
 Connect one supported controller or dedicated serial adapter. AfferFree checks the controller identity before using the Bike+ or Tread protocol. It considers a generic FTDI adapter only after Android grants access. Unplugging a controller discards its readings. No command is retried on a new connection.
 
@@ -14,7 +14,11 @@ Connect one supported controller or dedicated serial adapter. AfferFree checks t
 
 On RB1VO and RB1VQ models (including `PLTN-RB1VO-2`), AfferFree waits for user unlock and binds explicitly to `com.peloton.service.SensorData/com.peloton.sensor.SensorService`. The intent uses action `android.intent.action.peloton.SensorData` and category `com.peloton.sensor.category.BIKE`. This separate, preinstalled service has access to the internal serial port. AfferFree needs no root access, system signature or changes to serial port permissions.
 
-Keep the port free for SensorData. On the tested Bike, the stock reader held `/dev/ttyO0` exclusively. A timeout can mean another reader owns the port. AfferFree reports the failure and retries with delays from one to eight seconds. It never stops or disables the other reader.
+Keep the port free for SensorData. On the tested Bike, the stock reader held `/dev/ttyO0` exclusively. [A report from an RB1VQ owner](https://github.com/doudar/AfferFree/issues/3) describes Peloton's home app rebinding Affernet about every 30 seconds. Recreating that service can cause a fresh serial probe during a SensorData read.
+
+After connecting to SensorData and before the first read, AfferFree tries one passive binding to `com.onepeloton.affernetservice/.AffernetService` with the `com.onepeloton.affernetservice.IV1Interface` action. Android can start the service. AfferFree waits up to two seconds for the binding. Once connected, it allows two seconds for the initial probe and keeps the service alive across launcher rebinds. AfferFree registers no sensor callback and sends no Binder requests to Affernet. SensorData can still work when Affernet is absent or access is denied.
+
+A single missed round leaves the passive binding intact. A valid reading resets the count. After two consecutive failed attempts with a live binding, including a failed SensorData reconnect after a missed round, AfferFree releases it and calls `stopService` once on that component. This is a request to Android. Other clients may keep Affernet running or restart it. AfferFree retries SensorData after one second, backing off to eight seconds, without repeating the bind or stop attempt. Switching to USB or shutting down releases the binding. No package is killed or disabled.
 
 [SensorDataLink](../app/src/main/java/org/afferfree/SensorDataLink.java) uses Android Messenger one-shot reads (message 12) with a unique `requestId`, a fixed comma-separated hex `command` and a reply Messenger. Only message 14 with a matching ID supplies a `responseHexString`. The first poll identifies a combined or four-frame sensor. For a four-frame sensor, subsequent polls queue one set of the four queries below. Each set has a single one-second deadline. Late, malformed or incomplete replies never fill gaps in another reading. SensorData carries no calibration or motor requests.
 

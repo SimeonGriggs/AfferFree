@@ -155,7 +155,7 @@ jobs:
             fi
             echo 'AfferFree reads Bike, Bike+ and Tread controllers directly over USB. Original Bike tablets can also use SensorData for built-in serial readings. Hardware support is experimental.'
             echo
-            echo 'Use the matching APK and client library. SensorData needs exclusive access to the serial port. AfferFree never connects to Affernet. Existing USB-only clients keep their original behavior.'
+            echo 'Use the matching APK and client library. For original Bike SensorData, AfferFree holds a passive Affernet binding and can request a service stop after repeated missed readings. Existing USB-only clients keep their original behavior.'
             echo
             echo "Install the APK and open it once to enable boot startup. Use the [client AAR]($docs/docs/CLIENT.md) in other Android apps to subscribe to live metrics and issue supported motor commands."
             echo

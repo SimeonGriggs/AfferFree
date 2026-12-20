@@ -2,7 +2,7 @@
 
 AfferFree is an MIT-licensed Android service for Peloton Bike, Bike+ and Tread. It starts on boot and shares live metrics and supported motor commands with other Android apps over Binder. It works offline.
 
-**Original Bike support in 0.3.0** uses the tablet's separate SensorData service to read its built-in serial port. AfferFree never looks up, binds to, starts, stops or forwards requests to Affernet. If the selected connection is unavailable, AfferFree reports a connection error. The old 0.2.0 prerelease could use Affernet.
+**Original Bike** uses the tablet's SensorData service to read its built-in serial port. On tablets with Affernet, AfferFree holds a [passive binding](docs/EQUIPMENT.md#built-in-serial-port) to reduce interference from Peloton's home app. All internal serial readings still come from SensorData.
 
 | Machine | Live metrics | Motor commands | Connections |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ adb -s DEVICE shell am start -n org.afferfree/.Dashboard
 
 Launch once after installation so Android can deliver boot broadcasts. Closing the dashboard leaves the sticky foreground service running. Boot, unlock and package updates reuse the same service. After a force-stop, launch it again. Startup polls for metrics and sends no motor commands.
 
-On an original Bike tablet, leave SensorData installed and unlock the tablet. AfferFree selects it automatically when there is no selected USB controller. **Only one reader can hold the built-in serial port.** If Affernet or another reader owns it, SensorData can time out. AfferFree retries without managing the other app.
+On an original Bike tablet, leave SensorData installed and unlock the tablet. AfferFree selects it automatically when there is no selected USB controller. **Only one reader can hold the built-in serial port.** Close other apps using the sensors. If two consecutive reads fail while AfferFree holds the passive binding, it releases the binding and asks Android once to stop the Affernet service. Other clients can keep it running.
 
 For USB, attach one supported controller and grant access when prompted. For a dedicated original Bike FTDI adapter, choose AfferFree from Android's USB chooser. A selected USB controller takes priority. Access may need to be granted again after unplugging.
 
