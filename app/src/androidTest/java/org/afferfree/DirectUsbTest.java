@@ -2,6 +2,7 @@ package org.afferfree;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.IBinder;
 
@@ -21,6 +22,8 @@ public class DirectUsbTest {
         assertEquals("org.afferfree.client.EQUIPMENT", client.getAction());
         assertEquals("org.afferfree.client.USB", AfferFree.usbIntent().getAction());
         assertEquals(client.getPackage(), AfferFree.usbIntent().getPackage());
+        ResolveInfo equipment = context.getPackageManager().resolveService(client, PackageManager.GET_META_DATA);
+        assertTrue(equipment.serviceInfo.metaData.getBoolean("org.afferfree.MANAGES_AFFERNET"));
         // Check manifest resolution and the local Binder descriptor separately.
         BikeService service = new BikeService();
         assertNotSame(service.onBind(client), service.onBind(AfferFree.usbIntent()));

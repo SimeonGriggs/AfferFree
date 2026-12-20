@@ -6,6 +6,7 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <queries>
         <package android:name="com.peloton.service.SensorData" />
+        <package android:name="com.onepeloton.affernetservice" />
     </queries>
     <permission android:name="org.afferfree.permission.BIKE" android:protectionLevel="normal" />
     <application android:label="AfferFree" android:icon="@drawable/ic_bike"
@@ -31,6 +32,7 @@
         <service android:name=".BikeService" android:exported="true" android:directBootAware="true"
             android:foregroundServiceType="connectedDevice|specialUse"
             android:permission="org.afferfree.permission.BIKE">
+            <meta-data android:name="org.afferfree.MANAGES_AFFERNET" android:value="true" />
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Read original Bike sensors through SensorData and maintain access while waiting for equipment." />
             <intent-filter>
