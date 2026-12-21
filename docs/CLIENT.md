@@ -133,6 +133,8 @@ When resolving `org.afferfree/.BikeService` with `PackageManager.GET_META_DATA`,
 
 Subscription starts with the next sample. `api.latest` in Kotlin or `api.getLatest()` in Java returns a defensive snapshot, or null when offline. `onDisconnected()` reports sensor loss while the service stays bound. Android's `onServiceDisconnected` indicates loss of the service process. Recreate a binding after `onBindingDied`. Stop displaying a previously cached reading once `AfferFree.isFresh(sample)` is false, even if the client has not received a disconnect callback.
 
+After a timeout or invalid reply on an active SensorData connection, AfferFree [retries the entire round](EQUIPMENT.md#built-in-serial-port) once. If that retry fails, subscribers receive `onDisconnected()`. During the retry, the previous sample keeps its original timestamp and expires normally after one second. Only a complete new reading, including a genuine zero, produces an `onMetrics()` callback.
+
 ## Sample fields
 
 Use constants from [AfferFree.java](../client/src/main/java/org/afferfree/client/AfferFree.java). Presence depends on the machine. Check `containsKey` before interpreting an optional value. A missing field carries no measurement. A zero value can be a real reading.

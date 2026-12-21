@@ -21,9 +21,9 @@ import java.util.concurrent.TimeoutException;
 import static org.junit.Assert.*;
 
 public class PassiveBikeBindingTest {
-    private enum Mode { CONNECTED, REJECTED, DENIED, NULL, SILENT, STOP_DENIED }
+    enum Mode { CONNECTED, REJECTED, DENIED, NULL, SILENT, STOP_DENIED }
 
-    private static final class Fake extends ContextWrapper {
+    static final class Fake extends ContextWrapper {
         private static final ComponentName STOCK = new ComponentName("com.onepeloton.affernetservice",
                 "com.onepeloton.affernetservice.AffernetService");
         final Mode mode;

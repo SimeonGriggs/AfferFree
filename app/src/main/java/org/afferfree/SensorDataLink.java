@@ -20,6 +20,7 @@ import org.afferfree.protocol.V1Session;
 import org.afferfree.protocol.V1Status;
 
 import java.io.IOException;
+import java.net.ProtocolException;
 import java.net.SocketTimeoutException;
 import java.util.Locale;
 import java.util.Map;
@@ -41,7 +42,7 @@ final class SensorDataLink implements ServiceConnection, AutoCloseable {
     private final Messenger replies = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
     private final String sessionId = UUID.randomUUID().toString();
     private final Map<String, CompletableFuture<String>> pending = new ConcurrentHashMap<>();
-    private long round, deadline;
+    private long round, lastCompleteRound, deadline;
     private boolean bound, separateFields;
     private Messenger remote;
     private volatile IOException failure;
@@ -114,6 +115,12 @@ final class SensorDataLink implements ServiceConnection, AutoCloseable {
         return true;
     }
 
+    /** Only the first failed round after a valid sample can reuse a live binding. */
+    boolean canRetry(Exception error) {
+        return failure == null && lastCompleteRound > 0 && round == lastCompleteRound + 1
+                && (error instanceof SocketTimeoutException || error instanceof ProtocolException);
+    }
+
     V1Status poll() throws IOException {
         round++;
         deadline = SystemClock.elapsedRealtime() + AfferFree.SENSOR_DATA_MAX_AGE_MS;
@@ -122,6 +129,8 @@ final class SensorDataLink implements ServiceConnection, AutoCloseable {
             // For a known four-frame sensor, queue one round so the serial reader needn't
             // wait for an extra Messenger round trip between each measurement.
             if (separateFields) {
+                // After a lost or invalid reply, read sequentially until a complete round succeeds.
+                separateFields = false;
                 request(V1.Query.RPM);
                 request(V1.Query.POWER);
                 request(V1.Query.ADC);
@@ -130,6 +139,7 @@ final class SensorDataLink implements ServiceConnection, AutoCloseable {
             V1Status result = V1Session.readRound(this::query);
             if (failure != null) throw failure;
             if (SystemClock.elapsedRealtime() >= deadline) throw new SocketTimeoutException("Stale SensorData round");
+            lastCompleteRound = round;
             separateFields = result.adc >= 0;
             return result;
         } finally {
@@ -172,16 +182,16 @@ final class SensorDataLink implements ServiceConnection, AutoCloseable {
 
     static byte[] frame(String hex) throws IOException {
         if (hex == null || "TIME_OUT".equals(hex)) throw new SocketTimeoutException("No SensorData reply. Bike serial port may be busy");
-        if (hex.length() > 96) throw new IOException("Oversized SensorData reply");
+        if (hex.length() > 96) throw new ProtocolException("Oversized SensorData reply");
         String[] fields = hex.trim().split("[,\\s]+");
-        if (fields.length < 8 || fields.length > 11) throw new IOException("Invalid SensorData frame size");
+        if (fields.length < 8 || fields.length > 11) throw new ProtocolException("Invalid SensorData frame size");
         byte[] bytes = new byte[fields.length];
         for (int i = 0; i < fields.length; i++) {
             String field = fields[i];
-            if (field.length() != 2) throw new IOException("Invalid SensorData byte");
+            if (field.length() != 2) throw new ProtocolException("Invalid SensorData byte");
             int hi = Character.digit(field.charAt(0), 16);
             int lo = Character.digit(field.charAt(1), 16);
-            if (hi < 0 || lo < 0) throw new IOException("Invalid SensorData hex");
+            if (hi < 0 || lo < 0) throw new ProtocolException("Invalid SensorData hex");
             bytes[i] = (byte) (hi * 16 + lo);
         }
         return bytes;
