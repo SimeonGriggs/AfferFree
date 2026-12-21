@@ -199,12 +199,16 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 delay = Prism.INTERVAL_MS;
             }
         } catch (IOException | RuntimeException e) {
-            if (stock != null) {
-                if (awaitingSensor && !stopped) {
-                    if (stock.missedReading()) retryMs = 1000;
-                } else {
-                    releaseStock();
+            if (awaitingSensor && !stopped) {
+                if (stock != null && stock.missedReading()) {
+                    retryMs = 1000;
+                } else if (sensorData != null && sensorData.canRetry(e)) {
+                    // Retry on the next tick without closing the binding or notifying clients of a loss.
+                    delay = V1.INTERVAL_MS;
+                    return;
                 }
+            } else {
+                releaseStock();
             }
             // Space out attempts to claim a busy USB interface or serial service.
             if (machine == Machine.PLUS || sensorMode) {

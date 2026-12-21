@@ -31,13 +31,13 @@ public class SensorDataTest {
     private static final String ADC = "F5,4A,3F,F6";
     private static final String LEVEL = "F5,49,3E,F6";
 
-    private enum Mode {
-        GOOD, COMBINED, REORDERED, LOST_FIELD,
-        TIME_OUT, SILENT, WRONG_CHECKSUM, MISMATCH, REJECT, DENIED, WRONG_BINDER, DIED
+    enum Mode {
+        GOOD, COMBINED, REORDERED, LOST_FIELD, LOST_ADC, BAD_HEX, OUT_OF_RANGE, DOUBLE_TIMEOUT, COMBINED_STOP,
+        TIME_OUT, SILENT, WRONG_CHECKSUM, MISMATCH, REJECT, DENIED, WRONG_BINDER, DIED, LOST_BINDING
     }
 
     /** Simulate Android's binding lifecycle and the real asynchronous Messenger reply contract. */
-    private static final class Fake extends ContextWrapper {
+    static final class Fake extends ContextWrapper {
         final Mode mode;
         final List<String> commands = new ArrayList<>(), ids = new ArrayList<>();
         ServiceConnection connection;
@@ -78,7 +78,7 @@ public class SensorDataTest {
             if (message.what != 12 || message.replyTo == null || id == null || command == null) return true;
             commands.add(command);
             ids.add(id);
-            if (mode == Mode.DIED) {
+            if (mode == Mode.DIED || (mode == Mode.LOST_BINDING && commands.size() == 8)) {
                 connection.onBindingDied(name);
                 return true;
             }
@@ -93,6 +93,25 @@ public class SensorDataTest {
             reply(message.replyTo, 12, id, "TIME_OUT");
             if (mode == Mode.SILENT) return true;
             if (mode == Mode.COMBINED) hex = "E1 41 06 56 1F 00 DC 00 00 33 F6";
+            if (mode == Mode.COMBINED_STOP) {
+                hex = switch (commands.size()) {
+                    case 2, 4 -> "TIME_OUT";
+                    case 3 -> "E1 41 06 00 1F 00 00 00 00 B9 F6";
+                    default -> "E1 41 06 56 1F 00 DC 00 00 33 F6";
+                };
+            }
+            if (mode == Mode.LOST_ADC) {
+                if (commands.size() == 7) return true;
+                if (commands.size() == 9) hex = "F1 41 03 37 38 30 D4 F6";
+                if (commands.size() == 11) {
+                    // The old ADC arrives while the new request for that same field is pending.
+                    reply(message.replyTo, 14, ids.get(6), "F1 4A 04 37 35 35 30 10 F6");
+                }
+            }
+            if (mode == Mode.BAD_HEX && commands.size() == 8) hex = "F1 49 03 31 33 30 D1 ZZ";
+            // A valid checksum still cannot make resistance 101 a valid reading.
+            if (mode == Mode.OUT_OF_RANGE && commands.size() == 8) hex = "F1 49 03 31 30 31 CF F6";
+            if (mode == Mode.DOUBLE_TIMEOUT && commands.size() >= 8) hex = "TIME_OUT";
             if (mode == Mode.REORDERED && commands.size() == 5) return true;
             if (mode == Mode.LOST_FIELD && commands.size() == 8) {
                 // A delayed duplicate with a valid checksum and the previous round's request ID.
@@ -166,7 +185,12 @@ public class SensorDataTest {
                 link.connect();
                 assertEquals(86, link.poll().rpm);
                 if (mode == Mode.REORDERED) assertEquals(87, link.poll().rpm);
-                else assertThrows(java.net.SocketTimeoutException.class, link::poll);
+                else {
+                    IOException timeout = assertThrows(java.net.SocketTimeoutException.class, link::poll);
+                    assertTrue(link.canRetry(timeout));
+                    context.connection.onBindingDied(context.name);
+                    assertFalse(link.canRetry(timeout));
+                }
                 assertEquals(8, context.commands.size());
             }
         }
@@ -191,7 +215,8 @@ public class SensorDataTest {
             Fake context = new Fake(mode);
             try (SensorDataLink link = new SensorDataLink(context)) {
                 link.connect();
-                assertThrows(IOException.class, link::poll);
+                IOException error = assertThrows(IOException.class, link::poll);
+                assertFalse(link.canRetry(error));
                 assertTrue(context.commands.size() < 4);
             }
             assertEquals(1, context.bindings);

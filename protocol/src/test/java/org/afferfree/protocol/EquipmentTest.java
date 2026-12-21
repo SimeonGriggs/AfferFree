@@ -3,6 +3,7 @@ package org.afferfree.protocol;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.net.ProtocolException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -65,6 +66,15 @@ public class EquipmentTest {
             assertEquals(44, V1.Query.RESISTANCE.decode(hex("f14904 34343030 06f6")));
         }
         assertTrue(port.closed);
+    }
+
+    @Test public void invalidBikeFramesAreDistinctFromTransportLoss() {
+        ProtocolException invalid = assertThrows(ProtocolException.class, () ->
+                V1Session.readRound(query -> LEVEL)); // Resistance in reply to a cadence request.
+        assertTrue(invalid.getCause() instanceof IllegalArgumentException);
+        IOException lost = new IOException("Connection lost");
+        assertSame(lost, assertThrows(IOException.class, () ->
+                V1Session.readRound(query -> { throw lost; })));
     }
 
     @Test public void rejectsWrongTypeLengthChecksumDigitAndPartialRound() {
