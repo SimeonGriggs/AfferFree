@@ -1,25 +1,24 @@
 # Builds, tags and releases
 
-[Build and release](https://github.com/doudar/AfferFree/actions/workflows/build-release.yml) runs on pull requests, pushes to main, version tags and manual dispatches. A normal branch push builds and tests the project without creating a release.
+[Build and release](https://github.com/doudar/AfferFree/actions/workflows/build-release.yml) automatically publishes a standard GitHub release for every successful push to `main`, including PR merges and 0.x versions. Pull requests build and test without publishing.
 
 For a [Bike+ USB trace](BIKE_PLUS_USB.md), download the separate `AfferFree-vVERSION-usb-debug` Actions artifact. It contains the debug APK tested on the emulator, capture instructions and checksums. The artifact expires after 14 days. CI checks for the USB log tag in debug builds and rejects it in regular release builds.
 
 The [v0.2.1 prerelease](https://github.com/doudar/AfferFree/releases/tag/v0.2.1) also includes that run's debug APK and its checksum for direct download. The workflow limits this exception to that prerelease. Debug APKs use a separate signing key.
 
-## Publish a version
+## Automatic releases
 
-1. Update `afferfreeVersion` and increase `afferfreeVersionCode` in [gradle.properties](../gradle.properties). Use a numeric `major.minor.patch` version. Merge the change to main.
-2. In GitHub Actions, open **Build and release**, choose **Run workflow** on main, then select `prerelease` or `release`. The default `build` only verifies the commit and stores the artifacts.
-3. After tests pass, the publishing job tags the exact tested commit, checks the tag target and creates a release with the verified files. It does not overwrite an existing tag or release. If a tag already exists, use the run for the tag itself.
+Merge into `main` to release a patch. No version edit, tag push or manual run is needed. Release runs [queue one at a time](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) so the next build sees the previous tag.
 
-Alternatively, push a tag matching the project version. For version 0.3.0 the commands are
+The [version script](../scripts/ci/version.sh) reads the highest numeric `vMAJOR.MINOR.PATCH` tag and updates [gradle.properties](../gradle.properties) in the runner before Gradle starts. For example, after `v0.3.0` with Android code `4`, the next two merges produce `v0.3.1` with code `5` and `v0.3.2` with code `6`. The APK and packaged source ZIP contain the release version. The Git tag points to the tested merge commit, whose checked-in properties remain the baseline for that series. Use the release's `AfferFree-VERSION-source.zip` to rebuild with the same version.
 
-```sh
-git tag -a v0.3.0 -m "AfferFree 0.3.0"
-git push origin refs/tags/v0.3.0
-```
+Only the publish job has write access. It creates the tag after tests and checksum verification, checks the tag target and publishes the assets in the same run. A failed build leaves the version available. Rerunning a tagged commit reuses its tag and leaves an existing published release unchanged. If an upload left a draft, inspect its assets before retrying. An older untagged commit cannot publish over a newer release.
 
-Tag pushes for 0.x produce prereleases. Tag pushes from 1.0.0 onward produce standard releases. Manual selection overrides that convention. The workflow uses the provided GitHub token and grants write access only to the publish job. It tags and publishes in the same run because [events created by the GitHub token generally do not trigger another workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). The publisher uses [GitHub CLI release creation](https://cli.github.com/manual/gh_release_create) with tag verification.
+To start a new minor or major series, set `afferfreeVersion` to the desired first version and `afferfreeVersionCode` above the latest released Android code in the same PR. The merge publishes that version, then automatic patch increments resume.
+
+## Manual builds and tags
+
+In **Build and release**, choose **Run workflow**. The default `build` stores artifacts only. Choose `prerelease` or `release` on `main` to publish an unreleased commit using the same version selection. Explicit tag pushes must match the checked-in version. Those pushes retain the previous convention of prereleases for 0.x and standard releases for 1.0.0 onward.
 
 ## Android signing
 

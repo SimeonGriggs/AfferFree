@@ -42,7 +42,7 @@ context.bindService(AfferFree.intent(), connection, Context.BIND_AUTO_CREATE)
 
 Use `IAfferFree.Stub.asInterface(binder)` in `onServiceConnected`. Subscribe to updates, read a snapshot or send a command from a worker thread. A successful binding connects you to the Android service. Check `api.latest` for a live reading. When it is null, `api.connectionError` explains why. Use `AfferFree.isFresh(sample)` to expire cached readings after 500 ms for USB or 1 second for SensorData. Commands are never replayed on reconnect.
 
-Use the matching 0.3.0 APK and AAR for SensorData. Existing 0.2.1 clients and new clients using `AfferFree.usbIntent()` receive USB readings only.
+Use the matching APK and AAR from 0.3.0 or later for SensorData. Existing 0.2.1 clients and new clients using `AfferFree.usbIntent()` receive USB readings only.
 
 - [Optional Grupetto fallback](docs/CLIENT.md#optional-grupetto-fallback) lets an app use Grupetto's live measurements when standalone AfferFree is unavailable.
 - [Client integration](docs/CLIENT.md) covers the complete subscription lifecycle, units, commands and error handling.
@@ -87,7 +87,7 @@ Stop a monitor with Ctrl+C before opening the same port again. Automatic selecti
 .\gradlew.bat :app:assembleRelease :client:assembleRelease :cli:distZip sourceZip
 ```
 
-[Android verification](docs/ANDROID.md#verification) includes the cross-app emulator test and boot check. The [GitHub Actions workflow](.github/workflows/build-release.yml) builds and tests changes, and publishes versioned releases on a tag or manual request. See [release setup](docs/RELEASING.md) for signing, versioning and artifact verification.
+[Android verification](docs/ANDROID.md#verification) includes the cross-app emulator test and boot check. The [GitHub Actions workflow](.github/workflows/build-release.yml) builds and tests pull requests. Each merge or direct push to `main` automatically increments the patch version and Android version code, then publishes a standard [GitHub release](https://github.com/doudar/AfferFree/releases) after verification. See [release setup](docs/RELEASING.md) for signing, versioning and artifact verification.
 
 ## License
 
