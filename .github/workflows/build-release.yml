@@ -8,13 +8,19 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Create the project version tag and publish the tested main commit'
+        description: 'Build only, or publish the tested main commit'
         type: choice
         default: build
         options: [build, prerelease, release]
 
 permissions:
   contents: read
+
+# Reserve the release queue before choosing a version, through publication.
+# PRs and manual build-only runs can still run in parallel.
+concurrency:
+  group: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish != 'build')) && 'afferfree-release' || github.run_id }}
+  queue: max
 
 jobs:
   build:
@@ -26,27 +32,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Verify version and release request
+      - name: Test release version selection
+        run: bash scripts/ci/test-version.sh
+      - name: Set build version and release channel
         id: version
         env:
           REQUEST: ${{ inputs.publish }}
-        run: |
-          version=$(sed -n 's/^afferfreeVersion=//p' gradle.properties)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          tag="v$version"
-          channel=build
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
-            [[ "$GITHUB_REF_NAME" == "$tag" ]] || { echo "Expected tag $tag"; exit 1; }
-            channel=release
-            if [[ "$tag" == v0.* ]]; then channel=prerelease; fi
-          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUEST" != build ]]; then
-            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Publish from main"; exit 1; }
-            [[ "$REQUEST" == prerelease || "$REQUEST" == release ]] || exit 1
-            channel="$REQUEST"
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+        run: bash scripts/ci/version.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -109,7 +103,6 @@ jobs:
     if: needs.build.outputs.channel != 'build' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    concurrency: release-${{ needs.build.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -127,15 +120,16 @@ jobs:
           set -euo pipefail
           cd release
           sha256sum -c SHA256SUMS.txt
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists. Refusing to replace it."
-            exit 1
-          fi
-          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+          if [[ "$GITHUB_REF_TYPE" != tag ]] && ! gh api --silent "repos/$GH_REPO/git/ref/tags/$TAG" 2>/dev/null; then
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
           fi
-          actual=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          actual=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)
           [[ "$actual" == "$GITHUB_SHA" ]] || { echo 'Tag target changed'; exit 1; }
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            [[ "$draft" == false ]] || { echo "Review the existing draft for $TAG before retrying."; exit 1; }
+            echo "Release $TAG already exists for this commit. Leaving it unchanged."
+            exit 0
+          fi
           flags=()
           if [[ "$CHANNEL" == prerelease ]]; then flags+=(--prerelease); fi
           docs="$GITHUB_SERVER_URL/$GH_REPO/blob/$TAG"
