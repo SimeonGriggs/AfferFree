@@ -42,6 +42,29 @@ public final class Prism {
     /** A zero payload leaves the machine's inactivity timer alone. */
     public static byte[] poll() { return command(0xf7f602f4, 1, 0); }
 
+    /** Class/session state command: 1 suppresses the Tread Lock inactivity lock (Peloton sends it in a class). */
+    public static final int IN_CLASS = 0xf72733f4;
+    /** Screen on/off notification: Peloton sends 1 when waking the Tread, 0 for screen off. */
+    public static final int SCREEN = 0xf72834f4;
+    /** Lock/unlock request: Peloton sends 1 to unlock (after PIN accepted) and 0 to lock. */
+    public static final int LOCK = 0xf71824f4;
+    /** Payload-less unlock variant Peloton uses when USE_ENABLE_TO_UNLOCK is off. */
+    public static final int UNLOCK_LEGACY = 0xf62600f5;
+
+    public static byte[] inClass(int value) { return command(IN_CLASS, 1, value); }
+    public static byte[] screen(int value) { return command(SCREEN, 1, value); }
+    public static byte[] unlock() { return command(LOCK, 1, 1); }
+    public static byte[] unlockLegacy() { return command(UNLOCK_LEGACY, 0, 0); }
+
+    static void checkControlReply(int id, byte[] response, boolean footer) {
+        ByteBuffer b = ByteBuffer.wrap(response).order(ByteOrder.LITTLE_ENDIAN);
+        if (response.length != 84 || b.getInt(0) != 0xc0defeed || b.getInt(4) != id
+                || b.getInt(8) < 0 || b.getInt(8) > 64
+                || footer && (b.getInt(80) != 0xdeadbeef || b.getShort(76) != checksum(response, 76))) {
+            throw new IllegalArgumentException("Invalid Prism control response");
+        }
+    }
+
     static short checksum(byte[] frame, int length) {
         int sum = 0;
         for (int i = 0; i < length; i++) sum += frame[i] & 255;
@@ -84,17 +107,18 @@ public final class Prism {
             if (isStop(target)) return;
             if (lock != 0 || key != 1) throw new IllegalStateException("Check Tread Lock and the safety key");
             if (state != 0 || scState != 2) throw new IllegalStateException("Tread is not ready");
-            if (detection != 0 && person != 1) throw new IllegalStateException("Tread has not detected a runner");
+            // Incline is accepted without a runner (like the machine's own incline knob); enforce runner only for speed.
+            if (this == SPEED && detection != 0 && person != 1) throw new IllegalStateException("Tread has not detected a runner");
             if (this == SPEED && (speed <= 0 || targetSpeed <= 0)) {
                 throw new IllegalStateException("Start the belt on the Tread first");
             }
             if (maximum <= 0 || target > maximum) throw new IllegalArgumentException("Outside Tread limits");
         }
 
-        /** Motor commands use the full zero-padded 64-byte data area. */
+        /** Peloton's own Tread communicator sends these with a 1-byte data area (p023h1.a.d(cmd, {value}, 1)). */
         public byte[] encode(int tenths) {
             validate(tenths);
-            return command(commandId, 64, tenths);
+            return command(commandId, 1, tenths);
         }
 
         void checkReply(byte[] response, boolean footer) {

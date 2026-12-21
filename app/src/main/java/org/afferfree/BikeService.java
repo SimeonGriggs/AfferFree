@@ -196,6 +196,8 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 api.treadmill(status, lockKnown, received);
                 usbApi.treadmill(status, lockKnown, received);
                 treadmill.publish(status::write);
+                serialTread.handleInputs();
+                serialTread.maintain();
                 delay = Prism.INTERVAL_MS;
             }
         } catch (IOException | RuntimeException e) {

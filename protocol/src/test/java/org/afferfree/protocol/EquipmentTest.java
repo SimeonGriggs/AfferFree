@@ -192,8 +192,9 @@ public class EquipmentTest {
     @Test public void treadWireVectorsAndSingleMotorWrite() throws Exception {
         String padding = "00".repeat(63);
         String poll = "edfedec0f402f6f7010000000200000000" + padding + "6f060000efbeadde";
-        String speed = "edfedec0f41509f7400000000200000041" + padding + "15060000efbeadde";
-        String incline = "edfedec0f4160af7400000000200000023" + padding + "f9050000efbeadde";
+        // Our fork sends motor frames with Peloton's own 1-byte data area.
+        String speed = "edfedec0f41509f7010000000200000041" + padding + "d6050000efbeadde";
+        String incline = "edfedec0f4160af7010000000200000023" + padding + "ba050000efbeadde";
         assertArrayEquals(hex(poll), Prism.poll());
         Port port = new Port(identity(30, 0x88), tread(), ack(0xf70915f4), tread(), ack(0xf70a16f4));
         try (TreadSession session = new TreadSession(port)) {
