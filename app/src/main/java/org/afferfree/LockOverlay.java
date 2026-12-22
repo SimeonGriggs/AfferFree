@@ -15,6 +15,7 @@ import android.widget.TextView;
 final class LockOverlay {
     interface Callback {
         void onPin(String pin);
+        default void onKey() {}
     }
 
     private static final int BACKGROUND = 0xE60A0F14;
@@ -138,6 +139,7 @@ final class LockOverlay {
     }
 
     private void press(String key) {
+        callback.onKey();
         if ("\u232B".equals(key)) {
             if (entered.length() > 0) entered.setLength(entered.length() - 1);
             message.setText("");

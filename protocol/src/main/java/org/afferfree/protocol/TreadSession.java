@@ -17,6 +17,14 @@ public final class TreadSession implements AutoCloseable {
     private boolean legacyUnlock;
     private boolean waitingForStop;
     private boolean closed;
+    /** Controller smartcard sleep/wake follows the Android display like Peloton's screen command. */
+    private Boolean screenOn;
+    private long screenAttempt;
+    private int lastScreenSent = -1;
+    /** Unlock is retried until the controller reports unlocked, even if the smartcard was asleep. */
+    private static final long UNLOCK_RETRY_MS = 250, UNLOCK_TIMEOUT_MS = 6000;
+    private boolean unlockPending;
+    private long unlockStarted, unlockLastSent;
 
     // Tread dial state. The two encoder fields are 2-bit quadrature states (0..3): one detent is
     // a full cycle of four state transitions; positive accumulation is one turn direction.
@@ -25,7 +33,7 @@ public final class TreadSession implements AutoCloseable {
     private int dialSpeedStep = 1, dialInclineStep = 5;
     private int rightState = -1, leftState = -1;
     private int rightQuarter, leftQuarter;
-    private int lastLeftButton = -1, lastRightButton = -1;
+    private int lastLeftButton = -1, lastRightButton = -1, lastActionButton = -1;
     private boolean inputsSeen;
     private int loggedLock = -1, loggedSc = -1;
     private byte[] previousPacket;
@@ -90,9 +98,19 @@ public final class TreadSession implements AutoCloseable {
     }
 
     /**
-     * Keep the controller awake (same in-class request Peloton sends) and engage Tread Lock
-     * after {@link #LOCK_IDLE_MS} without input. Unlocking is only done through requestUnlock()
-     * after the PIN pad accepts the passcode.
+     * Tell the controller whether the Android display is on, mirroring Peloton's screen
+     * notification. The smartcard (and its control lights) sleep when the screen is off.
+     */
+    public synchronized void setScreenOn(boolean on) {
+        if (screenOn != null && screenOn == on) return;
+        screenOn = on;
+        System.out.println("AfferFreeTread: screen=" + (on ? "on" : "off"));
+    }
+
+    /**
+     * Keep the controller awake while the display is on (same in-class request Peloton sends),
+     * mirror the display state to the smartcard, finish a pending PIN unlock, and engage Tread
+     * Lock after {@link #LOCK_IDLE_MS} without input.
      */
     public synchronized void maintain() {
         if (platform == null || closed) return;
@@ -109,10 +127,31 @@ public final class TreadSession implements AutoCloseable {
             loggedLock = last.lockState;
             loggedSc = last.scStateRaw;
         }
-        if (last.scStateRaw == 0x88 && nowMs - wakeSent >= 2000) {
-            // Controller asleep: ask its safety side to wake; the PIN pad handles unlocking.
-            wakeSent = nowMs;
-            control(Prism.SCREEN, Prism.screen(1), footer);
+        if (screenOn != null) {
+            int desired = screenOn ? 1 : 0;
+            boolean awake = last.scStateRaw != 0x88;
+            boolean wrong = (desired == 1) != awake;
+            boolean changed = lastScreenSent != desired;
+            if ((changed || wrong) && nowMs - screenAttempt >= (changed ? 0 : 1000)) {
+                screenAttempt = nowMs;
+                lastScreenSent = desired;
+                boolean sent = control(Prism.SCREEN, Prism.screen(desired), footer);
+                if (changed) System.out.println("AfferFreeTread: screen " + desired + " sent=" + sent);
+            }
+        }
+        if (unlockPending) {
+            if (last.lockState == 0) {
+                unlockPending = false;
+                lastActivity = nowMs;
+                System.out.println("AfferFreeTread: unlock confirmed");
+            } else if (nowMs - unlockStarted >= UNLOCK_TIMEOUT_MS
+                    || Boolean.FALSE.equals(screenOn)) {
+                unlockPending = false;
+                System.out.println("AfferFreeTread: unlock abandoned lock=" + last.lockState
+                        + " sc=0x" + Integer.toHexString(last.scStateRaw));
+            } else if (last.scStateRaw != 0x88 && nowMs - unlockLastSent >= UNLOCK_RETRY_MS) {
+                attemptUnlock(nowMs, footer);
+            }
         }
         if (last.lockState != 0) return;
         if (last.speed > 0 || last.targetSpeed > 0) lastActivity = nowMs;
@@ -131,10 +170,23 @@ public final class TreadSession implements AutoCloseable {
         return sent;
     }
 
-    /** Unlock command Peloton sends after the PIN is accepted. Caller verifies the PIN. */
+    /**
+     * Arm an unlock after the PIN is accepted. The controller ignores unlock while its smartcard
+     * is asleep, so maintain() wakes it and retries until the lock state clears or times out.
+     */
     public synchronized boolean requestUnlock() {
         if (platform == null || closed) return false;
-        boolean footer = platform.supports(Prism.VALID_FOOTERS);
+        long nowMs = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
+        unlockPending = true;
+        unlockStarted = nowMs;
+        lastActivity = nowMs;
+        activityPending = true;
+        attemptUnlock(nowMs, platform.supports(Prism.VALID_FOOTERS));
+        return true;
+    }
+
+    private void attemptUnlock(long nowMs, boolean footer) {
+        unlockLastSent = nowMs;
         boolean sent = !legacyUnlock
                 ? control(Prism.LOCK, Prism.unlock(), footer)
                 : control(Prism.UNLOCK_LEGACY, Prism.unlockLegacy(), footer);
@@ -144,13 +196,18 @@ public final class TreadSession implements AutoCloseable {
                     ? control(Prism.LOCK, Prism.unlock(), footer)
                     : control(Prism.UNLOCK_LEGACY, Prism.unlockLegacy(), footer);
         }
-        if (sent) {
-            lastActivity = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
-            activityPending = true;
-        }
         System.out.println("AfferFreeTread: unlock request sent=" + sent
-                + " legacy=" + legacyUnlock);
-        return sent;
+                + " legacy=" + legacyUnlock
+                + " lock=" + (last == null ? -1 : last.lockState)
+                + " sc=0x" + (last == null ? "?" : Integer.toHexString(last.scStateRaw)));
+    }
+
+    public synchronized boolean unlockPending() { return unlockPending; }
+
+    public synchronized void cancelUnlock() {
+        if (!unlockPending) return;
+        unlockPending = false;
+        System.out.println("AfferFreeTread: unlock cancelled");
     }
 
     /** Tell the controller a user interaction happened, resetting its inactivity lock timer. */
@@ -182,9 +239,18 @@ public final class TreadSession implements AutoCloseable {
             leftState = left;
             lastLeftButton = s.leftButton();
             lastRightButton = s.rightButton();
+            lastActionButton = s.actionButton();
             System.out.println("AfferFreeTread: inputs start R=" + right + " L=" + left
-                    + " leftButton=" + lastLeftButton + " rightButton=" + lastRightButton);
+                    + " leftButton=" + lastLeftButton + " rightButton=" + lastRightButton
+                    + " actionButton=" + lastActionButton);
             return;
+        }
+        if (s.actionButton() != lastActionButton) {
+            System.out.println("AfferFreeTread: action button " + lastActionButton + "->"
+                    + s.actionButton());
+            lastActionButton = s.actionButton();
+            lastActivity = nowMs;
+            activityPending = true;
         }
         if (s.leftButton() != lastLeftButton) {
             System.out.println("AfferFreeTread: left button " + lastLeftButton + "->" + s.leftButton());

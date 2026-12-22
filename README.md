@@ -12,6 +12,57 @@ AfferFree is an MIT-licensed Android service for Peloton Bike, Bike+ and Tread. 
 
 **Hardware status** — Experimental. A separate Android app received [live SensorData readings on a stationary original Bike](docs/EQUIPMENT.md#hardware-verification). A [Bike+ tester](https://github.com/doudar/AfferFree/issues/1) reported working USB telemetry. Original Bike readings under load, the FTDI adapter and physical Tread operation still need verification. Tread+ (Aurora) uses a different controller.
 
+## Tread fork: physical controls, Tread Lock and screen lights
+
+This fork is tuned for a dedicated Peloton Tread (`PLTN-TTR01`, Prism USB controller). It keeps the
+upstream metrics and motor-command API and adds everything needed to use the Tread's own controls
+alongside another Android app without the stock Peloton stack running. What differs from upstream:
+
+- **Dials work locally.** Right dial rotation changes the speed target by 0.1 mph per detent; left
+  dial rotation changes the incline target by 0.5 % per detent. The encoders report a 2-bit
+  quadrature state, so one detent is a full four-quarter-step cycle. Only physical dial input may
+  start a stopped belt, and only with the safety key in and the runner detected; incline works
+  without runner detection. Software commands (Binder 45/46) still never start a stopped belt.
+- **Jump buttons are left to the firmware.** The controller itself advances speed to the next
+  whole mph and incline to the next whole percent when the dial button is pressed. The fork only
+  records the button press as user activity and does not add a second software step, so one press
+  is one jump instead of a double increment.
+- **Tread Lock is recreated, not removed.** After 45 seconds without input (`LOCK_IDLE_MS`, the
+  stock Peloton timeout) the fork sends the controller's lock request. A full-screen passcode pad
+  (`Enter Tread Lock Passcode`) is shown whenever the controller reports locked. The default
+  passcode is `1843`; override it with the `pin` string in the `tread_lock` SharedPreferences file
+  (`adb shell` or a first-run preference). Only a correct passcode arms an unlock. The fork never
+  unlocks automatically: the user must enter the PIN. Unlock requests are retried while the
+  controller's smartcard wakes (lock requests are ignored while it is asleep) for up to 6 seconds.
+- **Screen and control lights follow the Android display.** Screen-on and screen-off broadcasts
+  are forwarded with Peloton's screen notification (`0xF72834F4`, 1 = on, 0 = off), so the
+  smartcard and the stop/dial LEDs sleep when the Tread display is turned off and wake with it.
+  While the display is on, a controller that has fallen asleep is woken again. This replaces the
+  upstream behaviour where nothing told the controller the screen had gone dark.
+- **Activity polls reset the controller's lock timer.** The poll request (`0xF7F602F4`) carries
+  activity flag 1 on physical dial/button input, keypad taps, belt motion, software adjustments
+  and unlock requests, and 0 otherwise.
+- **1-byte motor frames and no-runner incline.** Speed/incline commands use the Tread's one-byte
+  data area, and incline targets are accepted without runner detection (matching the machine's
+  own incline dial).
+- **Tread test/diagnostics UI.** The Dashboard has `−` / `+` buttons beside the speed and grade
+  readings (speed in 1 mph steps, grade in 0.5 % steps) for testing software control. The fork
+  logs status-byte changes as `AfferFreeTread: changed <offset>:<old>-><new>` and prints the state
+  transitions it acts on. This debug build reports version `0.4.0-usb-debug`.
+- **Overlay permission.** The passcode pad is a `TYPE_APPLICATION_OVERLAY` window, so grant
+  "Display over other apps" once (`adb shell appops set org.afferfree SYSTEM_ALERT_WINDOW allow`,
+  or the Android app settings). The foreground service starts at boot and after package updates.
+- **Keeps the in-class state alive.** Like Peloton's stack, the fork sends the in-class control
+  request every 3 seconds while connected.
+
+Build and install the fork the same way as upstream:
+
+```powershell
+.\gradlew.bat :protocol:test :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+
 ## Install and start
 
 Download the service APK and the client AAR from the same [GitHub release](https://github.com/doudar/AfferFree/releases) or [CI build](https://github.com/doudar/AfferFree/actions/workflows/build-release.yml). A build labeled `test-key` uses a temporary signing certificate. An installed APK with a different signature must be uninstalled before installing that build.
