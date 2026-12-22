@@ -16,12 +16,19 @@ public final class TreadSession implements AutoCloseable {
     private boolean waitingForStop;
     private boolean closed;
 
-    // Tread dial state: last seen encoders/buttons and the remainder of partial detents.
-    private int lastRightEncoder = Integer.MIN_VALUE, lastLeftEncoder = Integer.MIN_VALUE;
-    private int lastLeftButton = -1, lastRightButton = -1, lastActionButton = -1;
-    private int rightRemainder, leftRemainder;
+    // Tread dial state. The two encoder fields are 2-bit quadrature states (0..3): one detent is
+    // a full cycle of four state transitions; positive accumulation is one turn direction.
+    private static final int QUARTER_STEPS_PER_DETENT = 4;
+    private static final int DIAL_DIRECTION = 1;
+    private int dialSpeedStep = 1, dialInclineStep = 5;
+    private int rightState = -1, leftState = -1;
+    private int rightQuarter, leftQuarter;
+    private int lastLeftButton = -1, lastRightButton = -1;
     private boolean inputsSeen;
-    private int dialSpeedStep = 1, dialInclineStep = 5, encoderPerDetent = 1;
+    private int loggedLock = -1, loggedSc = -1;
+    private int loggedState = -1, loggedControls = -1, loggedHealth = -1;
+    private int pollCount;
+    private boolean unlockLogged;
 
     public TreadSession(Transport port) { this(port, System::nanoTime); }
 
@@ -47,7 +54,21 @@ public final class TreadSession implements AutoCloseable {
         if (platform == null || closed) throw new IOException("No identified Prism controller");
         try {
             byte[] reply = Exchange.request(port, Prism.poll(), platform.statusSize, Prism.TIMEOUT_MS, now);
-            last = new TreadStatus(reply, platform.supports(Prism.VALID_FOOTERS));
+            TreadStatus next = new TreadStatus(reply, platform.supports(Prism.VALID_FOOTERS));
+            if (next.state != loggedState || next.controls != loggedControls
+                    || next.health != loggedHealth) {
+                loggedState = next.state;
+                loggedControls = next.controls;
+                loggedHealth = next.health;
+                System.out.println("AfferFreeTread: status state=" + next.state + " controls="
+                        + next.controls + " health=" + next.health + " key=" + next.key
+                        + " action=" + next.actionButton() + " lock=" + next.lockState
+                        + " hex=" + hex(reply, reply.length));
+            }
+            if ((++pollCount % 40) == 0) {
+                System.out.println("AfferFreeTread: poll hex=" + hex(reply, reply.length));
+            }
+            last = next;
             received = now.getAsLong();
             if (last.speed == 0 && last.targetSpeed == 0) waitingForStop = false;
             return last;
@@ -72,6 +93,13 @@ public final class TreadSession implements AutoCloseable {
             control(Prism.IN_CLASS, Prism.inClass(1), footer);
         }
         if (last == null) return;
+        if (last.lockState != loggedLock || last.scStateRaw != loggedSc) {
+            System.out.println("AfferFreeTread: state lock=" + last.lockState
+                    + " sc=0x" + Integer.toHexString(last.scStateRaw));
+            loggedLock = last.lockState;
+            loggedSc = last.scStateRaw;
+            if (last.lockState == 0) unlockLogged = false;
+        }
         if (last.lockState == 0 && last.scStateRaw != 0x88) {
             legacyUnlock = false;
             return;
@@ -86,6 +114,10 @@ public final class TreadSession implements AutoCloseable {
                     ? control(Prism.UNLOCK_LEGACY, Prism.unlockLegacy(), footer)
                     : control(Prism.LOCK, Prism.unlock(), footer);
             if (!sent) legacyUnlock = !legacyUnlock;
+            else if (!unlockLogged) {
+                unlockLogged = true;
+                System.out.println("AfferFreeTread: unlock sent legacy=" + legacyUnlock);
+            }
         }
     }
 
@@ -106,61 +138,85 @@ public final class TreadSession implements AutoCloseable {
     public synchronized void handleInputs() {
         TreadStatus s = last;
         if (s == null || platform == null || closed) return;
-        int right = s.rightEncoder(), left = s.leftEncoder();
+        int right = s.rightEncoder() & 3, left = s.leftEncoder() & 3;
         if (!inputsSeen) {
             inputsSeen = true;
-            lastRightEncoder = right;
-            lastLeftEncoder = left;
+            rightState = right;
+            leftState = left;
             lastLeftButton = s.leftButton();
             lastRightButton = s.rightButton();
-            lastActionButton = s.actionButton();
-            System.out.println("AfferFreeTread: inputs encoderR=" + right + " encoderL=" + left
-                    + " leftButton=" + lastLeftButton + " rightButton=" + lastRightButton
-                    + " actionButton=" + lastActionButton);
+            System.out.println("AfferFreeTread: inputs start R=" + right + " L=" + left
+                    + " leftButton=" + lastLeftButton + " rightButton=" + lastRightButton);
             return;
         }
-        boolean log = false;
-        if (right != lastRightEncoder || left != lastLeftEncoder
-                || s.leftButton() != lastLeftButton || s.rightButton() != lastRightButton
-                || s.actionButton() != lastActionButton) log = true;
-        if (log) {
-            System.out.println("AfferFreeTread: inputs encoderR=" + right + " encoderL=" + left
-                    + " leftButton=" + s.leftButton() + " rightButton=" + s.rightButton()
-                    + " actionButton=" + s.actionButton() + " targetSpeed=" + s.targetSpeed
-                    + " targetIncline=" + s.targetIncline);
+        if (s.leftButton() != lastLeftButton) {
+            int pressed = s.leftButton() & ~lastLeftButton;
+            System.out.println("AfferFreeTread: left button " + lastLeftButton + "->" + s.leftButton()
+                    + " pressed=" + pressed);
+            lastLeftButton = s.leftButton();
+            if ((pressed & 1) != 0) nudge(Prism.Control.INCLINE, 5, s.targetIncline, s.maxIncline);
+            if ((pressed & 2) != 0) nudge(Prism.Control.INCLINE, -5, s.targetIncline, s.maxIncline);
         }
-        int dr = right - lastRightEncoder, dl = left - lastLeftEncoder;
-        lastRightEncoder = right;
-        lastLeftEncoder = left;
-        lastLeftButton = s.leftButton();
-        lastRightButton = s.rightButton();
-        lastActionButton = s.actionButton();
+        if (s.rightButton() != lastRightButton) {
+            int pressed = s.rightButton() & ~lastRightButton;
+            System.out.println("AfferFreeTread: right button " + lastRightButton + "->" + s.rightButton()
+                    + " pressed=" + pressed);
+            lastRightButton = s.rightButton();
+            if ((pressed & 1) != 0) nudge(Prism.Control.SPEED, 10, s.targetSpeed, s.maxSpeed);
+            if ((pressed & 2) != 0) nudge(Prism.Control.SPEED, -10, s.targetSpeed, s.maxSpeed);
+        }
+        int qr = quadrature(rightState, right);
+        if (qr != 0) {
+            rightState = right;
+            rightQuarter += qr * DIAL_DIRECTION;
+            System.out.println("AfferFreeTread: right encoder " + right + " q=" + rightQuarter);
+        }
+        int ql = quadrature(leftState, left);
+        if (ql != 0) {
+            leftState = left;
+            leftQuarter += ql * DIAL_DIRECTION;
+            System.out.println("AfferFreeTread: left encoder " + left + " q=" + leftQuarter);
+        }
         int maxSpeed = s.maxSpeed, maxIncline = Math.floorDiv(s.maxIncline, 5) * 5;
-        if (dr != 0)
-            rightRemainder = dial(rightRemainder + dr, Prism.Control.SPEED, dialSpeedStep,
-                    s.targetSpeed, maxSpeed);
-        if (dl != 0)
-            leftRemainder = dial(leftRemainder + dl, Prism.Control.INCLINE, dialInclineStep,
-                    s.targetIncline, maxIncline);
+        if (Math.abs(rightQuarter) >= QUARTER_STEPS_PER_DETENT) {
+            int detents = rightQuarter / QUARTER_STEPS_PER_DETENT;
+            rightQuarter -= detents * QUARTER_STEPS_PER_DETENT;
+            nudge(Prism.Control.SPEED, detents * dialSpeedStep, s.targetSpeed, maxSpeed);
+        }
+        if (Math.abs(leftQuarter) >= QUARTER_STEPS_PER_DETENT) {
+            int detents = leftQuarter / QUARTER_STEPS_PER_DETENT;
+            leftQuarter -= detents * QUARTER_STEPS_PER_DETENT;
+            nudge(Prism.Control.INCLINE, detents * dialInclineStep, s.targetIncline, maxIncline);
+        }
     }
 
-    /** Apply accumulated encoder counts for one dial as a single target change. */
-    private int dial(int counts, Prism.Control command, int step, int current, int maximum) {
-        int detents = counts / encoderPerDetent;
-        int remainder = counts - detents * encoderPerDetent;
-        if (detents == 0) return counts;
-        int limit = maximum > 0 ? maximum : (command == Prism.Control.SPEED ? 125 : 125);
-        int target = current + detents * step;
+    private static int quadrature(int from, int to) {
+        int d = (to - from) & 3;
+        return d == 1 ? 1 : d == 3 ? -1 : 0;
+    }
+
+    /** Change one target by a tenths delta from physical dial/button input. */
+    private void nudge(Prism.Control command, int deltaTenths, int current, int maximum) {
+        if (deltaTenths == 0) return;
+        int limit = maximum > 0 ? maximum : 125;
+        int target = current + deltaTenths;
         if (command == Prism.Control.SPEED) target = Math.max(5, Math.min(limit, target));
         else target = Math.max(0, Math.min(limit, target));
-        if (target == current) return remainder;
+        System.out.println("AfferFreeTread: " + command + " delta=" + deltaTenths
+                + " current=" + current + " target=" + target);
+        if (target == current) return;
         try {
             adjust(command, target, true);
         } catch (IOException | RuntimeException e) {
-            System.out.println("AfferFreeTread: dial " + command + " target=" + target
+            System.out.println("AfferFreeTread: " + command + " target=" + target
                     + " rejected: " + e.getMessage());
         }
-        return remainder;
+    }
+
+    private static String hex(byte[] data, int length) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < length && i < data.length; i++) sb.append(String.format("%02x", data[i] & 255));
+        return sb.toString();
     }
 
     /** Software command (Binder 45/46): never starts a stopped belt. */
