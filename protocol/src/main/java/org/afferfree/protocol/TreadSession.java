@@ -6,12 +6,17 @@ import java.util.function.LongSupplier;
 
 /** Serialized Prism transactions. A failed request invalidates this connection. */
 public final class TreadSession implements AutoCloseable {
+    /** Same idle timeout Peloton's stock stack uses before it engages Tread Lock. */
+    public static final long LOCK_IDLE_MS = 45_000;
+    /** Physical knock/dial buttons bounce while pressed; accept at most one press per window. */
+    private static final long BUTTON_DEBOUNCE_MS = 350;
+
     private final Transport port;
     private final LongSupplier now;
     private Prism platform;
     private TreadStatus last;
     private long received;
-    private long activeSent, wakeSent, unlockSent;
+    private long activeSent, wakeSent, lastActivity;
     private boolean legacyUnlock;
     private boolean waitingForStop;
     private boolean closed;
@@ -24,11 +29,11 @@ public final class TreadSession implements AutoCloseable {
     private int rightState = -1, leftState = -1;
     private int rightQuarter, leftQuarter;
     private int lastLeftButton = -1, lastRightButton = -1;
+    private long leftPressedAt = Long.MIN_VALUE / 2, rightPressedAt = Long.MIN_VALUE / 2;
     private boolean inputsSeen;
     private int loggedLock = -1, loggedSc = -1;
-    private int loggedState = -1, loggedControls = -1, loggedHealth = -1;
-    private int pollCount;
-    private boolean unlockLogged;
+    private byte[] previousPacket;
+    private boolean activityPending;
 
     public TreadSession(Transport port) { this(port, System::nanoTime); }
 
@@ -44,6 +49,7 @@ public final class TreadSession implements AutoCloseable {
         try {
             platform = new Prism(Exchange.request(port, Prism.identify(), Prism.SIZE,
                     Prism.TIMEOUT_MS, now));
+            lastActivity = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
             return platform;
         } catch (IllegalArgumentException e) {
             throw new IOException(e.getMessage(), e);
@@ -53,21 +59,12 @@ public final class TreadSession implements AutoCloseable {
     public synchronized TreadStatus poll() throws IOException {
         if (platform == null || closed) throw new IOException("No identified Prism controller");
         try {
-            byte[] reply = Exchange.request(port, Prism.poll(), platform.statusSize, Prism.TIMEOUT_MS, now);
+            byte[] poll = Prism.poll(activityPending);
+            activityPending = false;
+            byte[] reply = Exchange.request(port, poll, platform.statusSize, Prism.TIMEOUT_MS, now);
             TreadStatus next = new TreadStatus(reply, platform.supports(Prism.VALID_FOOTERS));
-            if (next.state != loggedState || next.controls != loggedControls
-                    || next.health != loggedHealth) {
-                loggedState = next.state;
-                loggedControls = next.controls;
-                loggedHealth = next.health;
-                System.out.println("AfferFreeTread: status state=" + next.state + " controls="
-                        + next.controls + " health=" + next.health + " key=" + next.key
-                        + " action=" + next.actionButton() + " lock=" + next.lockState
-                        + " hex=" + hex(reply, reply.length));
-            }
-            if ((++pollCount % 40) == 0) {
-                System.out.println("AfferFreeTread: poll hex=" + hex(reply, reply.length));
-            }
+            logChanges(previousPacket, reply);
+            previousPacket = reply;
             last = next;
             received = now.getAsLong();
             if (last.speed == 0 && last.targetSpeed == 0) waitingForStop = false;
@@ -79,10 +76,27 @@ public final class TreadSession implements AutoCloseable {
         }
     }
 
+    /** Temporary diagnostics: print every status byte that changed since the previous poll. */
+    private static void logChanges(byte[] before, byte[] now) {
+        if (before == null || before.length != now.length) return;
+        StringBuilder sb = null;
+        for (int i = 0; i < now.length; i++) {
+            if (before[i] == now[i]) continue;
+            // The packet timestamp/counter bytes and the checksum change on every poll.
+            if (i == 4 || i == 5 || i == 6 || i == 7 || i == 8 || i == 9 || i == 10 || i == 11
+                    || i == 83 || i == 84 || i == 85 || i == 86 || i == 254 || i == 255) continue;
+            if (sb == null) sb = new StringBuilder("AfferFreeTread: changed");
+            sb.append(' ').append(i).append(':')
+                    .append(String.format("%02x", before[i] & 255)).append("->")
+                    .append(String.format("%02x", now[i] & 255));
+        }
+        if (sb != null) System.out.println(sb);
+    }
+
     /**
-     * Keep the controller awake and unlocked the way Peloton's own stack does: a periodic "class
-     * active" state plus the screen-on and unlock requests whenever the controller reports a
-     * sleep or lock state. Best effort: failures are ignored and retried; polling continues.
+     * Keep the controller awake (same in-class request Peloton sends) and engage Tread Lock
+     * after {@link #LOCK_IDLE_MS} without input. Unlocking is only done through requestUnlock()
+     * after the PIN pad accepts the passcode.
      */
     public synchronized void maintain() {
         if (platform == null || closed) return;
@@ -98,28 +112,53 @@ public final class TreadSession implements AutoCloseable {
                     + " sc=0x" + Integer.toHexString(last.scStateRaw));
             loggedLock = last.lockState;
             loggedSc = last.scStateRaw;
-            if (last.lockState == 0) unlockLogged = false;
         }
-        if (last.lockState == 0 && last.scStateRaw != 0x88) {
-            legacyUnlock = false;
-            return;
-        }
-        if (nowMs - wakeSent >= 2000) {
+        if (last.scStateRaw == 0x88 && nowMs - wakeSent >= 2000) {
+            // Controller asleep: ask its safety side to wake; the PIN pad handles unlocking.
             wakeSent = nowMs;
             control(Prism.SCREEN, Prism.screen(1), footer);
         }
-        if (nowMs - unlockSent >= 1500) {
-            unlockSent = nowMs;
-            boolean sent = legacyUnlock
-                    ? control(Prism.UNLOCK_LEGACY, Prism.unlockLegacy(), footer)
-                    : control(Prism.LOCK, Prism.unlock(), footer);
-            if (!sent) legacyUnlock = !legacyUnlock;
-            else if (!unlockLogged) {
-                unlockLogged = true;
-                System.out.println("AfferFreeTread: unlock sent legacy=" + legacyUnlock);
-            }
+        if (last.lockState != 0) return;
+        if (last.speed > 0 || last.targetSpeed > 0) lastActivity = nowMs;
+        if (nowMs - lastActivity >= LOCK_IDLE_MS) {
+            System.out.println("AfferFreeTread: idle " + (nowMs - lastActivity) + "ms -> lock");
+            if (requestLock()) lastActivity = nowMs;
+            else lastActivity = nowMs - LOCK_IDLE_MS + 2000;
         }
     }
+
+    /** Lock command Peloton sends when its inactivity timeout engages Tread Lock. */
+    public synchronized boolean requestLock() {
+        if (platform == null || closed) return false;
+        boolean sent = control(Prism.LOCK, Prism.lock(), platform.supports(Prism.VALID_FOOTERS));
+        System.out.println("AfferFreeTread: lock request sent=" + sent);
+        return sent;
+    }
+
+    /** Unlock command Peloton sends after the PIN is accepted. Caller verifies the PIN. */
+    public synchronized boolean requestUnlock() {
+        if (platform == null || closed) return false;
+        boolean footer = platform.supports(Prism.VALID_FOOTERS);
+        boolean sent = !legacyUnlock
+                ? control(Prism.LOCK, Prism.unlock(), footer)
+                : control(Prism.UNLOCK_LEGACY, Prism.unlockLegacy(), footer);
+        if (!sent) {
+            legacyUnlock = !legacyUnlock;
+            sent = !legacyUnlock
+                    ? control(Prism.LOCK, Prism.unlock(), footer)
+                    : control(Prism.UNLOCK_LEGACY, Prism.unlockLegacy(), footer);
+        }
+        if (sent) {
+            lastActivity = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
+            activityPending = true;
+        }
+        System.out.println("AfferFreeTread: unlock request sent=" + sent
+                + " legacy=" + legacyUnlock);
+        return sent;
+    }
+
+    /** Tell the controller a user interaction happened, resetting its inactivity lock timer. */
+    public synchronized void noteActivity() { activityPending = true; }
 
     private boolean control(int id, byte[] request, boolean footer) {
         try {
@@ -138,7 +177,9 @@ public final class TreadSession implements AutoCloseable {
     public synchronized void handleInputs() {
         TreadStatus s = last;
         if (s == null || platform == null || closed) return;
+        long nowMs = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
         int right = s.rightEncoder() & 3, left = s.leftEncoder() & 3;
+        if (s.speed > 0) activityPending = true;
         if (!inputsSeen) {
             inputsSeen = true;
             rightState = right;
@@ -154,27 +195,49 @@ public final class TreadSession implements AutoCloseable {
             System.out.println("AfferFreeTread: left button " + lastLeftButton + "->" + s.leftButton()
                     + " pressed=" + pressed);
             lastLeftButton = s.leftButton();
-            if ((pressed & 1) != 0) nudge(Prism.Control.INCLINE, 5, s.targetIncline, s.maxIncline);
-            if ((pressed & 2) != 0) nudge(Prism.Control.INCLINE, -5, s.targetIncline, s.maxIncline);
+            lastActivity = nowMs;
+            activityPending = true;
+            if (nowMs - leftPressedAt >= BUTTON_DEBOUNCE_MS) {
+                if ((pressed & 1) != 0) {
+                    leftPressedAt = nowMs;
+                    nudge(Prism.Control.INCLINE, 5, s.targetIncline, s.maxIncline);
+                } else if ((pressed & 2) != 0) {
+                    leftPressedAt = nowMs;
+                    nudge(Prism.Control.INCLINE, -5, s.targetIncline, s.maxIncline);
+                }
+            }
         }
         if (s.rightButton() != lastRightButton) {
             int pressed = s.rightButton() & ~lastRightButton;
             System.out.println("AfferFreeTread: right button " + lastRightButton + "->" + s.rightButton()
                     + " pressed=" + pressed);
             lastRightButton = s.rightButton();
-            if ((pressed & 1) != 0) nudge(Prism.Control.SPEED, 10, s.targetSpeed, s.maxSpeed);
-            if ((pressed & 2) != 0) nudge(Prism.Control.SPEED, -10, s.targetSpeed, s.maxSpeed);
+            lastActivity = nowMs;
+            activityPending = true;
+            if (nowMs - rightPressedAt >= BUTTON_DEBOUNCE_MS) {
+                if ((pressed & 1) != 0) {
+                    rightPressedAt = nowMs;
+                    nudge(Prism.Control.SPEED, 10, s.targetSpeed, s.maxSpeed);
+                } else if ((pressed & 2) != 0) {
+                    rightPressedAt = nowMs;
+                    nudge(Prism.Control.SPEED, -10, s.targetSpeed, s.maxSpeed);
+                }
+            }
         }
         int qr = quadrature(rightState, right);
         if (qr != 0) {
             rightState = right;
             rightQuarter += qr * DIAL_DIRECTION;
+            lastActivity = nowMs;
+            activityPending = true;
             System.out.println("AfferFreeTread: right encoder " + right + " q=" + rightQuarter);
         }
         int ql = quadrature(leftState, left);
         if (ql != 0) {
             leftState = left;
             leftQuarter += ql * DIAL_DIRECTION;
+            lastActivity = nowMs;
+            activityPending = true;
             System.out.println("AfferFreeTread: left encoder " + left + " q=" + leftQuarter);
         }
         int maxSpeed = s.maxSpeed, maxIncline = Math.floorDiv(s.maxIncline, 5) * 5;
@@ -259,6 +322,8 @@ public final class TreadSession implements AutoCloseable {
                         command == Prism.Control.SPEED ? last.maxSpeed : last.maxIncline);
             }
         }
+        lastActivity = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
+        activityPending = true;
         last = null;
         try {
             byte[] reply = Exchange.request(port, command.encode(tenths), 84, Prism.TIMEOUT_MS, now);

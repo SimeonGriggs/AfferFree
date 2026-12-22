@@ -42,6 +42,9 @@ public final class Prism {
     /** A zero payload leaves the machine's inactivity timer alone. */
     public static byte[] poll() { return command(0xf7f602f4, 1, 0); }
 
+    /** Activity poll: Peloton sends value 1 for a touch event, which resets the inactivity lock timer. */
+    public static byte[] poll(boolean activity) { return command(0xf7f602f4, 1, activity ? 1 : 0); }
+
     /** Class/session state command: 1 suppresses the Tread Lock inactivity lock (Peloton sends it in a class). */
     public static final int IN_CLASS = 0xf72733f4;
     /** Screen on/off notification: Peloton sends 1 when waking the Tread, 0 for screen off. */
@@ -53,6 +56,7 @@ public final class Prism {
 
     public static byte[] inClass(int value) { return command(IN_CLASS, 1, value); }
     public static byte[] screen(int value) { return command(SCREEN, 1, value); }
+    public static byte[] lock() { return command(LOCK, 1, 0); }
     public static byte[] unlock() { return command(LOCK, 1, 1); }
     public static byte[] unlockLegacy() { return command(UNLOCK_LEGACY, 0, 0); }
 

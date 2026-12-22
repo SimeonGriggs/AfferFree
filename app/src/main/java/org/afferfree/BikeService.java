@@ -16,6 +16,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.os.UserManager;
+import android.provider.Settings;
 
 import org.afferfree.client.AfferFree;
 import org.afferfree.client.IAfferFree;
@@ -74,6 +75,8 @@ public final class BikeService extends Service implements BikeBinder.Controller,
     private volatile boolean stopped;
     private int requestedId = -1;
     private int retryMs = 1000;
+    private volatile Boolean lockReported;
+    private LockOverlay lockOverlay;
 
     static void start(Context context) {
         context.startForegroundService(new Intent(context, BikeService.class));
@@ -198,6 +201,12 @@ public final class BikeService extends Service implements BikeBinder.Controller,
                 treadmill.publish(status::write);
                 serialTread.handleInputs();
                 serialTread.maintain();
+                boolean lockedNow = status.value(TreadParcel.LOCK) != 0;
+                Boolean reported = lockReported;
+                if (reported == null || reported != lockedNow) {
+                    lockReported = lockedNow;
+                    main.post(() -> updateLockPad(lockedNow));
+                }
                 delay = Prism.INTERVAL_MS;
             }
         } catch (IOException | RuntimeException e) {
@@ -345,6 +354,45 @@ public final class BikeService extends Service implements BikeBinder.Controller,
         }
     }
 
+    /** Show or hide the passcode pad as the controller reports locked / unlocked. */
+    private void updateLockPad(boolean locked) {
+        if (locked) {
+            if (lockOverlay == null) {
+                if (!Settings.canDrawOverlays(this)) {
+                    System.out.println("AfferFreeLock: overlay permission missing; cannot show passcode pad");
+                    return;
+                }
+                lockOverlay = new LockOverlay(this, this::checkPin);
+            }
+            lockOverlay.show();
+        } else if (lockOverlay != null) {
+            lockOverlay.hide();
+            lockOverlay.clearEntry();
+        }
+    }
+
+    private String treadLockPin() {
+        return getSharedPreferences("tread_lock", MODE_PRIVATE).getString("pin", "1843");
+    }
+
+    private void checkPin(String pin) {
+        LockOverlay overlay = lockOverlay;
+        if (overlay == null) return;
+        if (!treadLockPin().equals(pin)) {
+            overlay.error("Incorrect passcode. Try again.");
+            return;
+        }
+        overlay.clearEntry();
+        io.execute(() -> {
+            TreadSession direct = serialTread;
+            boolean sent = direct != null && direct.requestUnlock();
+            if (!sent)
+                main.post(() -> {
+                    if (lockOverlay != null) lockOverlay.error("Could not unlock. Try again.");
+                });
+        });
+    }
+
     @Override public void request(int code) {
         BikeSession active = session;
         if (active == null || snapshot() == null) throw new IllegalStateException("Bike+ offline");
@@ -419,6 +467,7 @@ public final class BikeService extends Service implements BikeBinder.Controller,
     }
 
     @Override public void onDestroy() {
+        if (lockOverlay != null) lockOverlay.hide();
         stopped = true;
         PassiveBikeBinding passive = stock;
         if (passive != null) passive.cancel();

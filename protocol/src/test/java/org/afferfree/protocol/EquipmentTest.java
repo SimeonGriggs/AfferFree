@@ -192,6 +192,8 @@ public class EquipmentTest {
     @Test public void treadWireVectorsAndSingleMotorWrite() throws Exception {
         String padding = "00".repeat(63);
         String poll = "edfedec0f402f6f7010000000200000000" + padding + "6f060000efbeadde";
+        // After user activity (an adjust) the next poll carries the activity byte 1.
+        String pollActive = "edfedec0f402f6f7010000000200000001" + padding + "70060000efbeadde";
         // Our fork sends motor frames with Peloton's own 1-byte data area.
         String speed = "edfedec0f41509f7010000000200000041" + padding + "d6050000efbeadde";
         String incline = "edfedec0f4160af7010000000200000023" + padding + "ba050000efbeadde";
@@ -205,7 +207,7 @@ public class EquipmentTest {
             assertThrows(IllegalStateException.class, () -> session.adjust(Prism.Control.INCLINE, 35));
             session.poll();
             session.adjust(Prism.Control.INCLINE, 35);
-            assertEquals(List.of("f50026f6", poll, speed, poll, incline), port.writes);
+            assertEquals(List.of("f50026f6", poll, speed, pollActive, incline), port.writes);
         }
     }
 
