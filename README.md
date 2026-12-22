@@ -8,60 +8,49 @@ AfferFree is an MIT-licensed Android service for Peloton Bike, Bike+ and Tread. 
 | --- | --- | --- | --- |
 | Original Bike (V1) | Cadence, watts, resistance, sensor ADC when available | Manual resistance knob | Built-in serial via SensorData on RB1VO/RB1VQ tablets, or dedicated FTDI USB serial |
 | Bike+ (Titan) | Cadence, watts, resistance, targets, motor position | Resistance, target power, position, homing and calibration | USB `317e:a005` |
-| Tread (Prism) | Speed, incline, targets, safety key, presence, lock status when known | Speed and incline targets, belt stop | USB `317e:a004` |
+| Tread (Prism) | Speed, incline, targets, safety key, presence, lock status when known, LEDs, dials and centre button | Speed and incline targets, belt stop, dials, jump buttons, Tread Lock, LED state | USB `317e:a004` |
 
 **Hardware status** — Experimental. A separate Android app received [live SensorData readings on a stationary original Bike](docs/EQUIPMENT.md#hardware-verification). A [Bike+ tester](https://github.com/doudar/AfferFree/issues/1) reported working USB telemetry. Original Bike readings under load, the FTDI adapter and physical Tread operation still need verification. Tread+ (Aurora) uses a different controller.
 
-## Tread fork: physical controls, Tread Lock and screen lights
+## Tread controls, Tread Lock and display sync
 
-This fork is tuned for a dedicated Peloton Tread (`PLTN-TTR01`, Prism USB controller). It keeps the
-upstream metrics and motor-command API and adds everything needed to use the Tread's own controls
-alongside another Android app without the stock Peloton stack running. What differs from upstream:
+The Prism Tread connection exposes the machine's physical controls, Tread Lock and control lights
+alongside live metrics. These paths were verified on a Tread (`PLTN-TTR01`, Prism USB `317e:a004`)
+with the stock Peloton stack disabled.
 
-- **Dials work locally.** Right dial rotation changes the speed target by 0.1 mph per detent; left
-  dial rotation changes the incline target by 0.5 % per detent. The encoders report a 2-bit
-  quadrature state, so one detent is a full four-quarter-step cycle. Only physical dial input may
-  start a stopped belt, and only with the safety key in and the runner detected; incline works
-  without runner detection. Software commands (Binder 45/46) still never start a stopped belt.
-- **Jump buttons are left to the firmware.** The controller itself advances speed to the next
-  whole mph and incline to the next whole percent when the dial button is pressed. The fork only
-  records the button press as user activity and does not add a second software step, so one press
-  is one jump instead of a double increment.
-- **Tread Lock is recreated, not removed.** After 45 seconds without input (`LOCK_IDLE_MS`, the
-  stock Peloton timeout) the fork sends the controller's lock request. A full-screen passcode pad
-  (`Enter Tread Lock Passcode`) is shown whenever the controller reports locked. The default
-  passcode is `1843`; override it with the `pin` string in the `tread_lock` SharedPreferences file
-  (`adb shell` or a first-run preference). Only a correct passcode arms an unlock. The fork never
-  unlocks automatically: the user must enter the PIN. Unlock requests are retried while the
-  controller's smartcard wakes (lock requests are ignored while it is asleep) for up to 6 seconds.
-- **Screen and control lights follow the Android display.** Screen-on and screen-off broadcasts
-  are forwarded with Peloton's screen notification (`0xF72834F4`, 1 = on, 0 = off), so the
-  smartcard and the stop/dial LEDs sleep when the Tread display is turned off and wake with it.
-  While the display is on, a controller that has fallen asleep is woken again. This replaces the
-  upstream behaviour where nothing told the controller the screen had gone dark.
-- **Activity polls reset the controller's lock timer.** The poll request (`0xF7F602F4`) carries
-  activity flag 1 on physical dial/button input, keypad taps, belt motion, software adjustments
-  and unlock requests, and 0 otherwise.
-- **1-byte motor frames and no-runner incline.** Speed/incline commands use the Tread's one-byte
-  data area, and incline targets are accepted without runner detection (matching the machine's
-  own incline dial).
-- **Tread test/diagnostics UI.** The Dashboard has `−` / `+` buttons beside the speed and grade
-  readings (speed in 1 mph steps, grade in 0.5 % steps) for testing software control. The fork
-  logs status-byte changes as `AfferFreeTread: changed <offset>:<old>-><new>` and prints the state
-  transitions it acts on. This debug build reports version `0.4.0-usb-debug`.
-- **Overlay permission.** The passcode pad is a `TYPE_APPLICATION_OVERLAY` window, so grant
-  "Display over other apps" once (`adb shell appops set org.afferfree SYSTEM_ALERT_WINDOW allow`,
-  or the Android app settings). The foreground service starts at boot and after package updates.
-- **Keeps the in-class state alive.** Like Peloton's stack, the fork sends the in-class control
-  request every 3 seconds while connected.
-
-Build and install the fork the same way as upstream:
-
-```powershell
-.\gradlew.bat :protocol:test :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
+- **Physical dials and jump buttons.** Rotating the right dial changes the speed target by 0.1 mph
+  per detent; rotating the left dial changes the incline target by 0.5 % grade per detent. The
+  encoder fields are 2-bit quadrature states, so one detent is a full four-quarter-step cycle. The
+  controller firmware performs the centre jump buttons itself (next whole mph and next whole percent
+  grade); the service records the button press as user activity but does not add a second software
+  step, so one press produces one jump. Incline changes do not require runner detection; starting a
+  stopped belt from the dial requires the safety key and runner detection. Software commands
+  (Binder 45/46) still never start a stopped belt.
+- **Tread Lock.** After 45 seconds without input the service sends the controller's lock request
+  (`0xF71824F4`, payload 0). A full-screen passcode pad (`Enter Tread Lock Passcode`) is shown
+  whenever the controller reports locked. The default passcode is `1843`; override it with the
+  `pin` string in the `tread_lock` SharedPreferences file. Only a correct passcode arms an unlock,
+  and the service never unlocks automatically. Unlock requests (`0xF71824F4`, payload 1) are
+  retried for up to 6 seconds while the smartcard wakes, because the controller ignores unlock
+  requests while its smartcard is asleep. The lock screen is an Android
+  `TYPE_APPLICATION_OVERLAY` window, so grant "Display over other apps" once (`adb shell appops
+  set org.afferfree SYSTEM_ALERT_WINDOW allow`) or from Android settings.
+- **Activity and in-class state.** Poll requests (`0xF7F602F4`) carry the firmware activity flag
+  (1) after physical dial/button input, keypad taps, belt motion, software adjustments and unlock
+  requests, and 0 otherwise. The in-class state request (`0xF72733F4`) is sent with 0, matching
+  Peloton's default outside a class with locked-screen sleep enabled.
+- **Display, LEDs and sleep.** Android screen on and off broadcasts are forwarded with Peloton's
+  screen command (`0xF72834F4`, 1 = on, 0 = off). When the display turns off, the service dims the
+  three control LEDs through the LED state commands (`0xF71D29F4`, `0xF71B27F4`, `0xF71C28F4`,
+  payload colour/intensity/style), turns them off, then asks the smartcard to sleep. When the
+  display turns on it wakes the smartcard and restores the LEDs. This keeps the dial and stop-button
+  lights off while the display is off and starts as soon as Android reports the screen off.
+- **Motor frames.** Speed and incline requests use the Tread's one-byte data area. Incline targets
+  are accepted without runner detection, matching the machine's own incline dial.
+- **Local test controls.** For bench testing, the Dashboard includes `−` / `+` buttons beside the
+  speed and grade readings (speed in 1 mph steps, grade in 0.5 % steps). Status-byte changes are
+  logged as `AfferFreeTread: changed <offset>:<old>-><new>` and control state transitions are
+  printed when the debug build is used.
 
 ## Install and start
 

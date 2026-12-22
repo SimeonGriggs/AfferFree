@@ -75,9 +75,30 @@ public final class Prism {
         return (short) sum;
     }
 
-    private static byte[] command(int id, int size, int value) {
+    /** Per-control LED ring command IDs (0, 1, 2 = right, left, center). */
+    public static final int LED_RIGHT = 0xf71d29f4, LED_LEFT = 0xf71b27f4, LED_CENTER = 0xf71c28f4;
+
+    /** LED state request: location 0..2, colour 0..2, intensity 0..1, style 0..2. */
+    public static byte[] led(int location, int color, int intensity, int style) {
+        int id = switch (location) {
+            case 0 -> LED_RIGHT;
+            case 1 -> LED_LEFT;
+            case 2 -> LED_CENTER;
+            default -> throw new IllegalArgumentException("LED location must be 0 to 2");
+        };
+        if (color < 0 || color > 2) throw new IllegalArgumentException("LED colour must be 0 to 2");
+        if (intensity < 0 || intensity > 1) throw new IllegalArgumentException("LED intensity must be 0 or 1");
+        if (style < 0 || style > 2) throw new IllegalArgumentException("LED style must be 0 to 2");
+        return command(id, 3, new byte[] {(byte) color, (byte) intensity, (byte) style});
+    }
+
+    static byte[] command(int id, int size, int value) {
+        return command(id, size, new byte[] {(byte) value});
+    }
+
+    private static byte[] command(int id, int size, byte[] data) {
         ByteBuffer b = ByteBuffer.allocate(88).order(ByteOrder.LITTLE_ENDIAN);
-        b.putInt(0xc0defeed).putInt(id).putInt(size).putInt(2).put((byte) value);
+        b.putInt(0xc0defeed).putInt(id).putInt(size).putInt(2).put(data);
         b.putShort(80, checksum(b.array(), 80));
         b.putInt(84, 0xdeadbeef);
         return b.array();

@@ -21,6 +21,11 @@ public final class TreadSession implements AutoCloseable {
     private Boolean screenOn;
     private long screenAttempt;
     private int lastScreenSent = -1;
+    /** Dim the control LEDs briefly before the screen-off sleep cuts them. */
+    private static final long LED_FADE_MS = 450;
+    private boolean fadeActive;
+    private int ledState; // 0 = controller default, 1 = dimmed, 2 = forced off
+    private long fadeStarted;
     /** Unlock is retried until the controller reports unlocked, even if the smartcard was asleep. */
     private static final long UNLOCK_RETRY_MS = 250, UNLOCK_TIMEOUT_MS = 6000;
     private boolean unlockPending;
@@ -104,6 +109,12 @@ public final class TreadSession implements AutoCloseable {
     public synchronized void setScreenOn(boolean on) {
         if (screenOn != null && screenOn == on) return;
         screenOn = on;
+        if (on) {
+            fadeActive = false;
+        } else {
+            fadeActive = true;
+            fadeStarted = TimeUnit.NANOSECONDS.toMillis(now.getAsLong());
+        }
         System.out.println("AfferFreeTread: screen=" + (on ? "on" : "off"));
     }
 
@@ -118,7 +129,8 @@ public final class TreadSession implements AutoCloseable {
         boolean footer = platform.supports(Prism.VALID_FOOTERS);
         if (nowMs - activeSent >= 3000) {
             activeSent = nowMs;
-            control(Prism.IN_CLASS, Prism.inClass(1), footer);
+            // Peloton's default outside a class: locked-screen sleep timeout enabled, not in class.
+            control(Prism.IN_CLASS, Prism.inClass(0), footer);
         }
         if (last == null) return;
         if (last.lockState != loggedLock || last.scStateRaw != loggedSc) {
@@ -128,15 +140,49 @@ public final class TreadSession implements AutoCloseable {
             loggedSc = last.scStateRaw;
         }
         if (screenOn != null) {
-            int desired = screenOn ? 1 : 0;
             boolean awake = last.scStateRaw != 0x88;
-            boolean wrong = (desired == 1) != awake;
-            boolean changed = lastScreenSent != desired;
-            if ((changed || wrong) && nowMs - screenAttempt >= (changed ? 0 : 1000)) {
-                screenAttempt = nowMs;
-                lastScreenSent = desired;
-                boolean sent = control(Prism.SCREEN, Prism.screen(desired), footer);
-                if (changed) System.out.println("AfferFreeTread: screen " + desired + " sent=" + sent);
+            if (!screenOn) {
+                if (awake && fadeActive && ledState == 0) {
+                    ledState = 1;
+                    setLedState(0, 2, 0, 0);
+                    setLedState(1, 2, 0, 0);
+                    setLedState(2, 2, 0, 0);
+                }
+                boolean waiting = awake && fadeActive && nowMs - fadeStarted < LED_FADE_MS;
+                if (!waiting) {
+                    fadeActive = false;
+                    if (awake && ledState == 1) {
+                        ledState = 2;
+                        setLedState(0, 0, 0, 0);
+                        setLedState(1, 0, 0, 0);
+                        setLedState(2, 0, 0, 0);
+                    }
+                    boolean changed = lastScreenSent != 0;
+                    if ((changed || awake) && nowMs - screenAttempt >= (changed ? 0 : 1000)) {
+                        screenAttempt = nowMs;
+                        lastScreenSent = 0;
+                        boolean sent = control(Prism.SCREEN, Prism.screen(0), footer);
+                        if (changed) {
+                            System.out.println("AfferFreeTread: screen 0 sent=" + sent);
+                        }
+                    }
+                }
+            } else {
+                fadeActive = false;
+                boolean wrong = !awake;
+                boolean changed = lastScreenSent != 1;
+                if ((changed || wrong) && nowMs - screenAttempt >= (changed ? 0 : 1000)) {
+                    screenAttempt = nowMs;
+                    lastScreenSent = 1;
+                    boolean sent = control(Prism.SCREEN, Prism.screen(1), footer);
+                    if (changed) System.out.println("AfferFreeTread: screen 1 sent=" + sent);
+                }
+                if (awake && ledState != 0) {
+                    ledState = 0;
+                    setLedState(0, 2, 1, 0);
+                    setLedState(1, 2, 1, 0);
+                    setLedState(2, 2, 1, 0);
+                }
             }
         }
         if (unlockPending) {
@@ -212,6 +258,26 @@ public final class TreadSession implements AutoCloseable {
 
     /** Tell the controller a user interaction happened, resetting its inactivity lock timer. */
     public synchronized void noteActivity() { activityPending = true; }
+
+    /** Send one LED ring state request to the controller. */
+    public synchronized boolean setLedState(int location, int color, int intensity, int style) {
+        if (platform == null || closed) return false;
+        try {
+            byte[] request = Prism.led(location, color, intensity, style);
+            int id = switch (location) {
+                case 0 -> Prism.LED_RIGHT;
+                case 1 -> Prism.LED_LEFT;
+                default -> Prism.LED_CENTER;
+            };
+            boolean sent = control(id, request, platform.supports(Prism.VALID_FOOTERS));
+            System.out.println("AfferFreeTread: led loc=" + location + " color=" + color
+                    + " intensity=" + intensity + " style=" + style + " sent=" + sent);
+            return sent;
+        } catch (IllegalArgumentException e) {
+            System.out.println("AfferFreeTread: led rejected: " + e.getMessage());
+            return false;
+        }
+    }
 
     private boolean control(int id, byte[] request, boolean footer) {
         try {
