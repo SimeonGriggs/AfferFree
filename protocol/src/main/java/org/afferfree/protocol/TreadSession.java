@@ -8,9 +8,6 @@ import java.util.function.LongSupplier;
 public final class TreadSession implements AutoCloseable {
     /** Same idle timeout Peloton's stock stack uses before it engages Tread Lock. */
     public static final long LOCK_IDLE_MS = 45_000;
-    /** Physical knock/dial buttons bounce while pressed; accept at most one press per window. */
-    private static final long BUTTON_DEBOUNCE_MS = 350;
-
     private final Transport port;
     private final LongSupplier now;
     private Prism platform;
@@ -29,7 +26,6 @@ public final class TreadSession implements AutoCloseable {
     private int rightState = -1, leftState = -1;
     private int rightQuarter, leftQuarter;
     private int lastLeftButton = -1, lastRightButton = -1;
-    private long leftPressedAt = Long.MIN_VALUE / 2, rightPressedAt = Long.MIN_VALUE / 2;
     private boolean inputsSeen;
     private int loggedLock = -1, loggedSc = -1;
     private byte[] previousPacket;
@@ -191,38 +187,17 @@ public final class TreadSession implements AutoCloseable {
             return;
         }
         if (s.leftButton() != lastLeftButton) {
-            int pressed = s.leftButton() & ~lastLeftButton;
-            System.out.println("AfferFreeTread: left button " + lastLeftButton + "->" + s.leftButton()
-                    + " pressed=" + pressed);
+            System.out.println("AfferFreeTread: left button " + lastLeftButton + "->" + s.leftButton());
             lastLeftButton = s.leftButton();
             lastActivity = nowMs;
             activityPending = true;
-            if (nowMs - leftPressedAt >= BUTTON_DEBOUNCE_MS) {
-                if ((pressed & 1) != 0) {
-                    leftPressedAt = nowMs;
-                    nudge(Prism.Control.INCLINE, 5, s.targetIncline, s.maxIncline);
-                } else if ((pressed & 2) != 0) {
-                    leftPressedAt = nowMs;
-                    nudge(Prism.Control.INCLINE, -5, s.targetIncline, s.maxIncline);
-                }
-            }
+            // The controller firmware performs the jump button itself; the fork only records activity.
         }
         if (s.rightButton() != lastRightButton) {
-            int pressed = s.rightButton() & ~lastRightButton;
-            System.out.println("AfferFreeTread: right button " + lastRightButton + "->" + s.rightButton()
-                    + " pressed=" + pressed);
+            System.out.println("AfferFreeTread: right button " + lastRightButton + "->" + s.rightButton());
             lastRightButton = s.rightButton();
             lastActivity = nowMs;
             activityPending = true;
-            if (nowMs - rightPressedAt >= BUTTON_DEBOUNCE_MS) {
-                if ((pressed & 1) != 0) {
-                    rightPressedAt = nowMs;
-                    nudge(Prism.Control.SPEED, 10, s.targetSpeed, s.maxSpeed);
-                } else if ((pressed & 2) != 0) {
-                    rightPressedAt = nowMs;
-                    nudge(Prism.Control.SPEED, -10, s.targetSpeed, s.maxSpeed);
-                }
-            }
         }
         int qr = quadrature(rightState, right);
         if (qr != 0) {
