@@ -85,7 +85,7 @@ public final class TreadSession implements AutoCloseable {
         }
     }
 
-    /** Temporary diagnostics: print every status byte that changed since the previous poll. */
+    /** Diagnostics: print every status byte that changed since the previous poll. */
     private static void logChanges(byte[] before, byte[] now) {
         if (before == null || before.length != now.length) return;
         StringBuilder sb = null;

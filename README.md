@@ -32,9 +32,11 @@ with the stock Peloton stack disabled.
   `pin` string in the `tread_lock` SharedPreferences file. Only a correct passcode arms an unlock,
   and the service never unlocks automatically. Unlock requests (`0xF71824F4`, payload 1) are
   retried for up to 6 seconds while the smartcard wakes, because the controller ignores unlock
-  requests while its smartcard is asleep. The lock screen is an Android
-  `TYPE_APPLICATION_OVERLAY` window, so grant "Display over other apps" once (`adb shell appops
-  set org.afferfree SYSTEM_ALERT_WINDOW allow`) or from Android settings.
+  requests while its smartcard is asleep. The lock is software-only on the tested Tread
+  (`PLTN-TTR01`): it stops the belt and blocks restarting but produces no audible mechanical click.
+  The lock screen is an Android `TYPE_APPLICATION_OVERLAY` window, so grant "Display over other
+  apps" once (`adb shell appops set org.afferfree SYSTEM_ALERT_WINDOW allow`) or from Android
+  settings.
 - **Activity and in-class state.** Poll requests (`0xF7F602F4`) carry the firmware activity flag
   (1) after physical dial/button input, keypad taps, belt motion, software adjustments and unlock
   requests, and 0 otherwise. The in-class state request (`0xF72733F4`) is sent with 0, matching
